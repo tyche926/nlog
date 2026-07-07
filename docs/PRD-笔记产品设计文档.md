@@ -18,6 +18,7 @@
 - 响应式设计，适配桌面和平板设备
 - 简洁高效的 Markdown 编辑体验，实时预览
 - 安全的账户体系，数据云端存储不丢失
+- **AI 知识库**：笔记一键启用为 AI 知识库，支持语义检索和 RAG 问答，让个人笔记成为 AI 的记忆
 
 ### 1.2 整体业务流程图
 
@@ -85,8 +86,16 @@
 回收站流程：
   笔记/目录 → 删除 → 移入回收站(deleted_at=NOW) → 30天倒计时
       回收站中 → 恢复(点击恢复,deleted_at=NULL) → 回到笔记列表
-      回收站中 → 彻底删除 → 物理删除数据
+      回收站中 → 彻底删除 → 物理删除数据（含向量数据）
       回收站中 → 超过30天 → 定时任务自动物理删除
+
+AI知识库流程：
+  笔记创建/编辑 → 保存 → 检查 is_knowledge 开关
+      is_knowledge=true → 异步任务：分块→Embedding→写入向量库
+      is_knowledge=false → 跳过
+      关闭 is_knowledge → 异步任务：从向量库删除该笔记的向量数据
+  AI检索请求 → 向量相似度搜索 → Top-K chunks → RAG问答
+  笔记删除（回收站） → 同时从向量库删除
 
 异常流程：
   · Token 过期 → 自动刷新 Token，刷新失败 → 跳转登录页
@@ -107,11 +116,17 @@
 |  | 新建目录 | 右键菜单 / 顶部按钮 | 弹窗输入名称，支持子目录 |
 |  | 重命名目录 | 右键菜单 | 弹窗修改名称 |
 |  | 移入回收站 | 右键菜单 | 确认后移入回收站，目录下笔记移入"未分类" |
-| 笔记模块 | 笔记列表 | `/notes` + `?notebook_id=` | 按目录筛选展示，分页，搜索，排序 |
-|  | 新建笔记 | `/notes/new` + `?notebook_id=` | Markdown编辑器，可指定目标目录 |
-|  | 编辑笔记 | `/notes/:id/edit` | 加载已有笔记内容，可修改所属目录 |
+| 笔记模块 | 笔记列表 | `/notes` + `?notebook_id=` | 按目录筛选展示，分页，搜索，排序，展示知识库状态 |
+|  | 新建笔记 | `/notes/new` + `?notebook_id=` | Markdown编辑器，可指定目标目录，可开启知识库 |
+|  | 编辑笔记 | `/notes/:id/edit` | 加载已有笔记内容，可修改所属目录，可开关知识库 |
 |  | 笔记详情/预览 | `/notes/:id` | 只读渲染模式 |
 |  | 移动笔记 | 笔记卡片拖拽 / 右键菜单 | 将笔记移入指定目录 |
+| AI知识库模块 | 知识库开关 | 编辑页开关按钮 | 单篇笔记启用/关闭知识库，触发向量索引异步更新 |
+|  | 知识库状态 | 笔记列表卡片 | 显示索引状态：未启用/索引中/已索引/索引失败 |
+|  | 语义检索 | `/knowledge/search` | 基于向量相似度的全量笔记语义搜索 |
+|  | RAG问答 | `/knowledge/ask` | 基于检索增强生成的智能问答 |
+|  | 知识库概览 | `/knowledge/stats` | 已索引笔记数、总Chunk数、向量存储量 |
+|  | 批量索引重建 | `/knowledge/rebuild` | 全量重建指定用户的知识库向量索引 |
 | 回收站模块 | 回收站列表 | `/trash` | 展示已删除的笔记和目录，显示剩余天数 |
 |  | 恢复 | 按钮 | 将笔记/目录恢复到原位置 |
 |  | 彻底删除 | 按钮 | 物理删除，不可恢复 |
@@ -478,6 +493,85 @@
 
 ---
 
+### 2.8 AI 知识库管理（需登录）
+
+**功能描述**：用户可将任意笔记一键启用为 AI 知识库，系统自动将 Markdown 内容分块、向量化后存入向量数据库，支持语义检索和 RAG 问答。
+
+#### 2.8.1 知识库开关
+
+**触发方式**：笔记编辑页工具栏 → 「启用为知识库」开关（Switch 组件）
+
+**交互逻辑**：
+- 开启 → 保存笔记后触发异步 Embedding 任务，笔记卡片上显示「索引中...」
+- 关闭 → 保存笔记后异步从向量库删除该笔记的向量数据，笔记卡片上状态恢复「未启用」
+- 仅 `is_knowledge=true` 的笔记参与语义检索
+- 笔记移入回收站时，自动从向量库删除；恢复后若 `is_knowledge` 仍为 true，需重新索引
+
+#### 2.8.2 知识库状态徽标
+
+笔记列表卡片上显示知识库状态：
+
+| 状态 | 徽标样式 | 说明 |
+|------|---------|------|
+| 未启用 | 灰色「未启用」 | `is_knowledge=false` |
+| 索引中 | 蓝色旋转「索引中」 | 异步 Embedding 任务执行中 |
+| 已索引 | 绿色「已索引 ✓」 | Chunks 已写入向量库 |
+| 索引失败 | 红色「索引失败」+ 重试按钮 | Embedding 调用失败或超时 |
+
+#### 2.8.3 语义检索页 `/knowledge/search`
+
+**页面描述**：用户输入自然语言查询，系统基于向量相似度搜索所有已启用知识库的笔记内容。
+
+**操作步骤**：
+1. 输入搜索查询（如"微服务架构选型建议"）
+2. 点击搜索 → 后端向量检索 → 返回 Top-K 相关 Chunks
+3. 每条结果显示：来源笔记标题（可点击跳转）、匹配片段、相似度分数
+
+**输出展示**：
+
+| 字段 | 说明 |
+|------|------|
+| 笔记标题 | 可点击跳转到笔记详情页 |
+| 匹配内容 | Chunk 文本片段，关键词高亮 |
+| 相似度 | 0-100% 百分比显示 |
+| 所在目录 | 笔记本所属目录名 |
+
+#### 2.8.4 RAG 问答接口
+
+**功能描述**：提供 API 供 AI 助手/第三方调用，输入问题，返回基于知识库的增强回答。
+
+**输入**：`question`（用户问题）、`top_k`（检索 Chunk 数量，默认5）、`notes_type`（`all`/`book`/`meeting`等筛选）
+
+**输出**：检索到的相关上下文 + 拼接好的 System Prompt（由调用方自行发送给 LLM）
+
+#### 2.8.5 知识库概览
+
+**页面位置**：用户头像下拉菜单 → 「知识库管理」或独立页 `/knowledge/stats`
+
+**展示内容**：
+
+| 指标 | 说明 |
+|------|------|
+| 已索引笔记数 | `COUNT(notes WHERE is_knowledge=1 AND index_status='done')` |
+| 总 Chunk 数 | `COUNT(note_chunks WHERE user_id=?)` |
+| 向量存储量 | 向量库中该用户的向量总数 |
+| 最近索引时间 | 最近一次成功索引的时间 |
+| 索引中笔记数 | 正在异步索引的任务数 |
+| 索引失败笔记数 | 可查看失败列表并重试 |
+
+**操作按钮**：
+- 「重建全部索引」→ 异步任务：清空用户向量数据 → 重新分块+Embedding → 重新写入
+- 「重试失败任务」→ 对 `index_status='failed'` 的笔记重新触发索引
+
+**埋点需求**：
+- 开启知识库：`enable_knowledge`（含note_id）
+- 关闭知识库：`disable_knowledge`（含note_id）
+- 语义搜索：`knowledge_search`（含query_text, result_count）
+- 重试索引：`retry_index`（含note_id）
+- 重建全部索引：`rebuild_index`
+
+---
+
 ## 3. 前端设计解决方案
 
 ### 3.1 技术栈选择
@@ -511,6 +605,8 @@ const NoteList = lazy(() => import('@/pages/NoteList'));
 const NoteEditor = lazy(() => import('@/pages/NoteEditor'));
 const NoteDetail = lazy(() => import('@/pages/NoteDetail'));
 const Trash = lazy(() => import('@/pages/Trash'));
+const KnowledgeSearch = lazy(() => import('@/pages/KnowledgeSearch'));
+const KnowledgeStats = lazy(() => import('@/pages/KnowledgeStats'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const AuthGuard = lazy(() => import('@/components/AuthGuard'));
 
@@ -551,6 +647,16 @@ export const router = createBrowserRouter([
         // 回收站页面
         path: 'trash',
         element: <Suspense fallback={<PageLoading />}><Trash /></Suspense>,
+      },
+      {
+        // 知识库语义搜索
+        path: 'knowledge/search',
+        element: <Suspense fallback={<PageLoading />}><KnowledgeSearch /></Suspense>,
+      },
+      {
+        // 知识库概览统计
+        path: 'knowledge/stats',
+        element: <Suspense fallback={<PageLoading />}><KnowledgeStats /></Suspense>,
       },
     ],
   },
@@ -679,6 +785,9 @@ export const useNotebookStore = create<NotebookState>((set) => ({
 | `TrashTable` | 回收站列表表格（含分页/筛选/多选） | dataSource, loading, onRestore, onDelete, onBatchAction |
 | `DaysRemaining` | 剩余天数标签（≤3天标红） | deletedAt |
 | `TrashToolbar` | 回收站工具栏（类型筛选Tab + 搜索 + 一键清空按钮） | activeTab, onTabChange, onSearch, onEmpty, trashedCount |
+| `KnowledgeSwitch` | 知识库开关按钮（Switch + 状态提示） | checked, loading, status, onChange |
+| `KnowledgeBadge` | 知识库状态徽标（未启用/索引中/已索引/失败） | status: 'idle'\|'indexing'\|'done'\|'failed' |
+| `SearchResultCard` | 语义搜索单条结果卡片 | chunk, similarity, noteTitle, noteId, onClick |
 | `EmptyState` | 空状态占位图 | description, actionText, onAction |
 | `ErrorBoundary` | React错误边界 | children, fallback |
 | `ConfirmModal` | 通用确认弹窗 | open, title, content, onOk, onCancel |
@@ -780,21 +889,28 @@ nlog/
 │   │   ├── auth_controller.go   # 登录/注册/登出
 │   │   ├── note_controller.go   # 笔记 CRUD
 │   │   ├── notebook_controller.go # 目录 CRUD
-│   │   └── trash_controller.go  # 回收站（列表/恢复/彻底删除/清空）
+│   │   ├── trash_controller.go  # 回收站（列表/恢复/彻底删除/清空）
+│   │   └── knowledge_controller.go # 知识库（搜索/问答/统计/索引管理）
 │   ├── service/
 │   │   ├── auth_service.go      # 认证业务逻辑
 │   │   ├── note_service.go      # 笔记业务逻辑
 │   │   ├── notebook_service.go  # 目录业务逻辑
-│   │   └── trash_service.go     # 回收站业务逻辑
+│   │   ├── trash_service.go     # 回收站业务逻辑
+│   │   ├── knowledge_service.go # 知识库业务逻辑
+│   │   ├── embedding_service.go # Embedding 调用服务（封装 OpenAI/本地模型）
+│   │   └── chunk_service.go     # Markdown 分块服务
 │   ├── model/
 │   │   ├── user.go              # 用户模型
 │   │   ├── note.go              # 笔记模型
-│   │   └── notebook.go          # 目录模型
+│   │   ├── notebook.go          # 目录模型
+│   │   └── note_chunk.go        # 笔记分块模型
 │   ├── repository/
 │   │   ├── user_repo.go         # 用户数据访问
 │   │   ├── note_repo.go         # 笔记数据访问
 │   │   ├── notebook_repo.go     # 目录数据访问
-│   │   └── trash_repo.go        # 回收站数据访问
+│   │   ├── trash_repo.go        # 回收站数据访问
+│   │   ├── chunk_repo.go        # 分块数据访问
+│   │   └── vector_repo.go       # 向量库数据访问（Milvus/Qdrant SDK）
 │   ├── dto/
 │   │   ├── request/             # 请求 DTO
 │   │   └── response/            # 响应 DTO
@@ -870,6 +986,7 @@ func RateLimitMiddleware(rate int) gin.HandlerFunc {
 | 在线设备管理 | `token:{token_id}` | 与 accessToken 一致(15min) | 存储 user_id，管理多设备登录 |
 | 用户登录失败计数 | `login_fail:{email}` | 15min | 5次失败后锁定 |
 | 目录树缓存 | `notebook_tree:{user_id}` | 30min | 用户的目录树结构（JSON），目录增删改时主动失效 |
+| 知识库概览缓存 | `kb_stats:{user_id}` | 5min | 用户知识库统计数据，索引变更时主动失效 |
 | 笔记详情缓存 | `note:{note_id}` | 10min | 读多写少，加速访问 |
 | API限流计数 | `ratelimit:{ip}:{api}` | 1min | 滑动窗口计数器 |
 | 密码重置验证码 | `reset_code:{email}` | 5min | 6位数字验证码 |
@@ -896,6 +1013,46 @@ func TrashCleanupJob(db *gorm.DB) {
 **异步队列**：
 - 当前阶段无需消息队列（业务简单，同步处理即可）
 - 若后续增加笔记分享/协作功能，引入 Redis Stream 或 RabbitMQ
+- **Embedding 异步索引**：保存笔记后通过 Goroutine + Channel 异步执行分块和向量化，避免阻塞主流程
+
+**Embedding 异步任务实现**：
+```go
+// internal/queue/index_task.go
+type IndexTask struct {
+    NoteID    int64  `json:"note_id"`
+    UserID    int64  `json:"user_id"`
+    Action    string `json:"action"` // "index" | "delete"
+    Content   string `json:"content,omitempty"`
+}
+
+// 全局任务队列（带缓冲 Channel，容量 1000）
+var IndexQueue = make(chan IndexTask, 1000)
+
+// Worker 从队列消费
+func StartIndexWorker(db *gorm.DB, embeddingSvc *EmbeddingService, vectorRepo *VectorRepo) {
+    for task := range IndexQueue {
+        switch task.Action {
+        case "index":
+            // 1. 分块
+            chunks := chunkService.SplitMarkdown(task.Content)
+            // 2. 删除旧向量
+            vectorRepo.DeleteByNoteID(task.NoteID)
+            // 3. 批量 Embedding
+            embeddings := embeddingSvc.BatchEmbed(chunks)
+            // 4. 写入向量库
+            vectorRepo.BatchInsert(task.NoteID, task.UserID, chunks, embeddings)
+            // 5. 更新 chunk 记录
+            chunkRepo.SaveChunks(task.NoteID, chunks, len(embeddings))
+            // 6. 更新笔记 index_status = 'done'
+            noteRepo.UpdateIndexStatus(task.NoteID, "done")
+        case "delete":
+            vectorRepo.DeleteByNoteID(task.NoteID)
+            chunkRepo.DeleteByNoteID(task.NoteID)
+            noteRepo.UpdateIndexStatus(task.NoteID, "idle")
+        }
+    }
+}
+```
 
 ### 4.6 安全方案
 
@@ -949,13 +1106,22 @@ func TrashCleanupJob(db *gorm.DB) {
 
 ### 5.1 数据库选型
 
-**MySQL 8.0 + InnoDB 引擎**
+**关系型数据库：MySQL 8.0 + InnoDB 引擎**
 
 **选型理由**：
 - 笔记产品为典型的关系型数据场景（用户-笔记一对多）
 - MySQL 生态成熟，运维工具丰富
 - InnoDB 支持行级锁、事务、外键约束
 - 当前数据规模预估10万级用户，MySQL 完全胜任
+
+**向量数据库：Milvus（推荐）/ Qdrant（备选）**
+
+**选型理由**：
+- Milvus 是当前最成熟的开源向量数据库，支持十亿级向量检索，性能优异
+- Qdrant 部署更轻量（单文件二进制），适合中小规模场景，可作备选
+- 与 Go 生态兼容良好，提供官方 Go SDK
+- 支持 HNSW 索引算法，相似度搜索延迟 <10ms（百万级向量）
+- 如规模很小（< 10万向量），也可降级使用 pgvector（PostgreSQL 向量插件）减少运维复杂度
 
 ### 5.2 数据表设计
 
@@ -1012,6 +1178,9 @@ CREATE TABLE `notes` (
   `content`         TEXT             NOT NULL                      COMMENT '笔记内容(Markdown)',
   `content_html`    MEDIUMTEXT       NOT NULL                      COMMENT '渲染后的HTML(缓存)',
   `summary`         VARCHAR(200)     DEFAULT ''                    COMMENT '内容摘要(前100字符)',
+  `is_knowledge`    TINYINT          NOT NULL DEFAULT 0            COMMENT '是否启用为知识库:0否 1是',
+  `index_status`    VARCHAR(20)      NOT NULL DEFAULT 'idle'       COMMENT '索引状态:idle/indexing/done/failed',
+  `chunk_count`     INT UNSIGNED     NOT NULL DEFAULT 0            COMMENT '分块数量',
   `status`          TINYINT          NOT NULL DEFAULT 1            COMMENT '状态:1正常 2回收站',
   `version`         INT UNSIGNED     NOT NULL DEFAULT 1            COMMENT '乐观锁版本号',
   `created_at`      DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -1019,13 +1188,33 @@ CREATE TABLE `notes` (
   `deleted_at`      DATETIME         DEFAULT NULL                  COMMENT '移入回收站时间(NULL=未删除)',
   PRIMARY KEY (`id`),
   KEY `idx_user_notebook_status_updated` (`user_id`, `notebook_id`, `status`, `updated_at`),
+  KEY `idx_user_knowledge` (`user_id`, `is_knowledge`, `index_status`),
   KEY `idx_user_title` (`user_id`, `title`),
   KEY `idx_deleted_at` (`deleted_at`),
   FULLTEXT KEY `ft_title_content` (`title`, `content`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='笔记表';
 ```
 
-#### 表4：`refresh_tokens` 刷新令牌表（可选，也可纯 Redis）
+#### 表4：`note_chunks` 笔记分块表
+
+```sql
+CREATE TABLE `note_chunks` (
+  `id`              BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT       COMMENT '分块ID',
+  `note_id`         BIGINT UNSIGNED  NOT NULL                      COMMENT '所属笔记ID',
+  `user_id`         BIGINT UNSIGNED  NOT NULL                      COMMENT '所属用户ID',
+  `chunk_index`     INT UNSIGNED     NOT NULL DEFAULT 0            COMMENT '分块序号',
+  `content`         TEXT             NOT NULL                      COMMENT '分块文本内容',
+  `token_count`     INT UNSIGNED     NOT NULL DEFAULT 0            COMMENT 'Token数量',
+  `vector_id`       VARCHAR(128)     NOT NULL DEFAULT ''           COMMENT '向量库中的向量ID',
+  `created_at`      DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_note_id` (`note_id`),
+  KEY `idx_user_id` (`user_id`),
+  UNIQUE KEY `uk_vector_id` (`vector_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='笔记分块表（知识库向量索引映射）';
+```
+
+#### 表5：`refresh_tokens` 刷新令牌表（可选，也可纯 Redis）
 
 ```sql
 CREATE TABLE `refresh_tokens` (
@@ -1074,6 +1263,31 @@ CREATE TABLE `refresh_tokens` (
 - 恢复操作：`deleted_at = NULL, status = 1`
 - 彻底删除：`DELETE FROM table` 物理删除
 - 30天自动清理通过 `idx_deleted_at` 索引高效定位过期数据
+
+**Markdown 分块策略**：
+- 分块大小默认 512 Tokens，重叠 64 Tokens（保证上下文连贯）
+- 优先按 Markdown 标题（`#` / `##`）自然边界切割，避免截断段落
+- 代码块（```包裹的内容）保持完整不切割
+- `note_chunks` 表通过 `vector_id` 与向量库一一映射，支持双向查询
+
+**向量索引构建流程**：
+```
+笔记保存(is_knowledge=true) → IndexQueue → 
+  1. chunk_service.SplitMarkdown(content) → []Chunk
+  2. embedding_service.BatchEmbed(texts) → [][]float32(1536维)
+  3. vector_repo.BatchInsert(vectors) → []vector_id
+  4. chunk_repo.SaveChunks(chunks, vector_ids)
+  5. note_repo.UpdateIndexStatus(noteID, "done")
+```
+
+**索引状态机**：
+```
+idle ──[开启知识库+保存]──> indexing ──[成功]──> done
+  ↑                           │
+  │                    [失败]──┴──> failed ──[重试]──> indexing
+  │                                                    │
+  └──────────[关闭知识库/移入回收站/删除]────────────────┘
+```
 
 ---
 
@@ -1405,6 +1619,7 @@ CREATE TABLE `refresh_tokens` (
 | page | int | 否 | 页码，默认1 |
 | page_size | int | 否 | 每页条数，默认10，最大50 |
 | notebook_id | int | 否 | 目录ID筛选，0=未分类，不传=全部笔记 |
+| is_knowledge | bool | 否 | 按知识库状态筛选：true=已启用，false=未启用，不传=全部 |
 | keyword | string | 否 | 搜索关键词 |
 | sort_by | string | 否 | 排序字段:`updated_at`(默认) / `created_at` |
 | sort_order | string | 否 | 排序方向:`desc`(默认) / `asc` |
@@ -1422,6 +1637,8 @@ CREATE TABLE `refresh_tokens` (
         "summary": "今天讨论了项目进度...",
         "notebook_id": 1,
         "notebook_name": "工作",
+        "is_knowledge": true,
+        "index_status": "done",
         "created_at": "2026-06-10T10:00:00+08:00",
         "updated_at": "2026-06-10T14:30:00+08:00"
       }
@@ -1454,6 +1671,9 @@ CREATE TABLE `refresh_tokens` (
     "content_html": "<h1>今日会议</h1><ul><li>讨论项目进度</li></ul>",
     "notebook_id": 1,
     "notebook_name": "工作",
+    "is_knowledge": true,
+    "index_status": "done",
+    "chunk_count": 3,
     "version": 3,
     "created_at": "2026-06-10T10:00:00+08:00",
     "updated_at": "2026-06-10T14:30:00+08:00"
@@ -1480,7 +1700,8 @@ CREATE TABLE `refresh_tokens` (
 {
   "title": "新笔记标题",
   "content": "# 这是我的笔记内容\n支持 Markdown 语法",
-  "notebook_id": 0
+  "notebook_id": 0,
+  "is_knowledge": false
 }
 ```
 
@@ -1493,6 +1714,7 @@ CREATE TABLE `refresh_tokens` (
     "id": 2,
     "title": "新笔记标题",
     "notebook_id": 0,
+    "is_knowledge": false,
     "version": 1,
     "created_at": "2026-06-10T15:00:00+08:00"
   }
@@ -1511,6 +1733,7 @@ CREATE TABLE `refresh_tokens` (
   "title": "更新后的标题",
   "content": "# 更新后的内容",
   "notebook_id": 1,
+  "is_knowledge": true,
   "version": 1
 }
 ```
@@ -1727,6 +1950,190 @@ CREATE TABLE `refresh_tokens` (
 
 ---
 
+### 6.6 AI 知识库 API
+
+#### GET /api/v1/knowledge/stats — 获取知识库概览
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**Response 200**：
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": {
+    "total_knowledge_notes": 12,
+    "indexed_notes": 10,
+    "indexing_notes": 1,
+    "failed_notes": 1,
+    "total_chunks": 85,
+    "total_vectors": 85,
+    "last_indexed_at": "2026-06-10T15:30:00+08:00"
+  }
+}
+```
+
+---
+
+#### POST /api/v1/knowledge/search — 语义检索
+
+**Headers**：
+| Header | 值 | 说明 |
+|--------|-----|------|
+| Content-Type | application/json | |
+| Authorization | Bearer {access_token} | JWT认证 |
+| X-API-Key | sk-xxx | 外部 MCP/API 调用时可使用 API Key 代替 JWT |
+
+**Request Body**：
+```json
+{
+  "query": "微服务架构选型建议",
+  "top_k": 5,
+  "notebook_id": 0
+}
+```
+
+**Response 200**：
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": {
+    "results": [
+      {
+        "note_id": 5,
+        "note_title": "微服务架构设计文档",
+        "chunk_content": "在微服务架构选型时，建议优先考虑 Go + Gin 作为服务框架...",
+        "chunk_index": 2,
+        "similarity": 0.923,
+        "notebook_name": "技术文档",
+        "notebook_id": 3
+      },
+      {
+        "note_id": 12,
+        "note_title": "2025技术选型总结",
+        "chunk_content": "对比了 Spring Cloud、Go-micro 和 gRPC 三种方案...",
+        "chunk_index": 1,
+        "similarity": 0.857,
+        "notebook_name": "工作",
+        "notebook_id": 1
+      }
+    ],
+    "total_hits": 23,
+    "query_time_ms": 12
+  }
+}
+```
+
+---
+
+#### POST /api/v1/knowledge/ask — RAG 问答上下文获取
+
+**Headers**：
+
+| Header | 值 | 说明 |
+|--------|-----|------|
+| Content-Type | application/json | |
+| Authorization | Bearer {access_token} | JWT认证 |
+| X-API-Key | sk-xxx | 外部调用可用 API Key |
+
+**Request Body**：
+```json
+{
+  "question": "Go语言微服务框架怎么选？",
+  "top_k": 5,
+  "notebook_id": 0
+}
+```
+
+**Response 200**：
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": {
+    "contexts": [
+      {
+        "chunk_index": 0,
+        "note_title": "微服务架构设计文档",
+        "content": "在微服务架构选型时，建议优先考虑 Go + Gin...",
+        "similarity": 0.923
+      }
+    ],
+    "system_prompt": "你是一个基于用户笔记知识的 AI 助手。请根据以下笔记内容回答用户的问题...\n\n相关笔记内容：\n[1] 来源：微服务架构设计文档\n在微服务架构选型时，建议优先考虑 Go + Gin...\n\n请基于以上内容回答用户问题。",
+    "total_contexts": 5,
+    "query_time_ms": 15
+  }
+}
+```
+
+---
+
+#### POST /api/v1/knowledge/rebuild — 重建用户知识库索引
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**说明**：异步任务。清空当前用户在向量库中的所有向量数据，然后对所有 `is_knowledge=true` 的笔记重新执行分块+Embedding+写入。此操作不可逆且耗时较长。
+
+**Response 202**：
+```json
+{
+  "code": 0,
+  "msg": "索引重建任务已提交",
+  "data": {
+    "task_id": "rebuild_abc123",
+    "estimated_notes": 12,
+    "status": "queued"
+  }
+}
+```
+
+---
+
+#### GET /api/v1/knowledge/tasks/:task_id — 查询索引任务状态
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**Response 200**：
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": {
+    "task_id": "rebuild_abc123",
+    "type": "rebuild",
+    "status": "processing",
+    "total": 12,
+    "completed": 8,
+    "failed": 0,
+    "created_at": "2026-06-10T16:00:00+08:00",
+    "updated_at": "2026-06-10T16:02:30+08:00"
+  }
+}
+```
+
+---
+
+#### POST /api/v1/knowledge/notes/:id/reindex — 单篇笔记重新索引
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**说明**：对指定笔记重新执行分块+Embedding+写入。适用于索引失败后重试。
+
+**Response 202**：
+```json
+{
+  "code": 0,
+  "msg": "索引任务已提交",
+  "data": {
+    "note_id": 5,
+    "status": "indexing"
+  }
+}
+```
+
+---
+
 ## 7. 部署与容器化
 
 ### 7.1 前端 Dockerfile
@@ -1881,6 +2288,70 @@ services:
       timeout: 5s
       retries: 5
 
+  # ========== Milvus (向量数据库) ==========
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: nlog-etcd
+    restart: always
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    volumes:
+      - etcd_data:/etcd
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    networks:
+      - nlog-network
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  minio:
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
+    container_name: nlog-minio
+    restart: always
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    ports:
+      - "9001:9001"
+    networks:
+      - nlog-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  milvus-standalone:
+    image: milvusdb/milvus:v2.3.3
+    container_name: nlog-milvus
+    restart: always
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: minioadmin
+      MINIO_SECRET_ACCESS_KEY: minioadmin
+    volumes:
+      - milvus_data:/var/lib/milvus
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - nlog-network
+    command: ["milvus", "run", "standalone"]
+
   # ========== Backend ==========
   backend:
     build:
@@ -1904,6 +2375,11 @@ services:
       JWT_ACCESS_EXPIRE: 15m
       JWT_REFRESH_EXPIRE: 168h
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_API_URL: ${EMBEDDING_API_URL:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      MILVUS_HOST: milvus
+      MILVUS_PORT: 19530
     ports:
       - "8080:8080"
     depends_on:
@@ -1911,6 +2387,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      milvus-standalone:
+        condition: service_started
     networks:
       - nlog-network
 
@@ -1934,6 +2412,12 @@ volumes:
     driver: local
   redis_data:
     driver: local
+  etcd_data:
+    driver: local
+  minio_data:
+    driver: local
+  milvus_data:
+    driver: local
 
 networks:
   nlog-network:
@@ -1944,11 +2428,12 @@ networks:
 
 | 组件 | CPU | 内存 | 磁盘 | 说明 |
 |------|-----|------|------|------|
-| MySQL | 2核 | 4GB | 50GB SSD | 数据存储，预留增长空间 |
+| MySQL | 2核 | 4GB | 50GB SSD | 关系型数据存储 |
 | Redis | 1核 | 2GB | 10GB | 缓存 + Session |
+| Milvus(etcd+minio) | 4核 | 8GB | 100GB SSD | 向量数据库（含依赖），向量维度1536 |
 | Backend | 2核 | 2GB | 10GB | Go二进制约15MB |
 | Frontend (Nginx) | 1核 | 512MB | 5GB | 静态资源 |
-| **总计** | **6核** | **8.5GB** | **75GB** | 建议 4核8GB 云服务器起步 |
+| **总计** | **10核** | **16.5GB** | **175GB** | 建议 8核16GB 云服务器起步（知识库功能可后续扩展） |
 
 **并发承载能力估算**：
 - 单实例 Go + Gin：约 5000 QPS（简单查询）~ 2000 QPS（含渲染）
@@ -1981,13 +2466,23 @@ JWT_REFRESH_EXPIRE=168h
 
 CORS_ORIGINS=http://localhost:5173,http://localhost
 LOG_LEVEL=info
+
+# Embedding 服务配置
+EMBEDDING_API_URL=https://api.openai.com/v1
+EMBEDDING_API_KEY=sk-your-api-key
+EMBEDDING_MODEL=text-embedding-3-small
+
+# 向量数据库配置
+MILVUS_HOST=127.0.0.1
+MILVUS_PORT=19530
 ```
 
 ---
 
-> **文档版本**：v1.2  
+> **文档版本**：v2.0  
 > **编写日期**：2026-06-10  
 > **更新记录**：
 >   - v1.1（2026-06-10）：增加目录管理功能  
 >   - v1.2（2026-06-10）：增加回收站功能（30天自动清理、手动恢复/彻底删除/一键清空）  
-> **适用范围**：研发团队（前端 + 后端 + 测试 + 运维）
+>   - v2.0（2026-06-10）：增加 AI 知识库功能（向量索引/语义检索/RAG 问答/MCP服务）  
+> **适用范围**：研发团队（前端 + 后端 + 测试 + 运维 + AI）

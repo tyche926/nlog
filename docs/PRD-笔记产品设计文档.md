@@ -285,6 +285,7 @@ AI知识库流程：
 5. 点击"新建笔记" → 进入新建页（自动带入当前目录）
 6. 点击删除 → 弹出确认弹窗 → 确认后删除
 7. 勾选笔记卡片复选框或点击"批量导出" → 弹出批量导出弹窗（详见 2.9.2）
+8. 点击"导入"或目录右键"导入 Markdown" → 弹出导入弹窗（详见 2.10）
 
 **输入项**：
 
@@ -295,9 +296,10 @@ AI知识库流程：
 | 目录切换 | 左侧目录树，点击切换筛选范围 |
 | 分页 | 底部页码，每页10条 |
 | 新建按钮 | 跳转 `/notes/new?notebook_id={当前目录ID}` |
+| 导入按钮 | 弹出 Markdown 导入弹窗，目标目录默认为当前选中目录（详见 2.10） |
 | 批量导出按钮 | 弹出批量导出弹窗，支持勾选/按目录/全部导出（详见 2.9.2） |
 | 卡片复选框 | 勾选笔记用于批量操作，支持全选当前页 |
-| 右键菜单 | 目录节点支持右键：新建子目录 / 重命名 / 删除 |
+| 右键菜单 | 目录节点支持右键：新建子目录 / 重命名 / 导入 Markdown / 删除 |
 
 **输出展示**：
 - 笔记卡片列表：标题、内容摘要（前100字符）、所属目录名、更新时间
@@ -324,6 +326,7 @@ AI知识库流程：
 - 删除目录：`delete_notebook`（含notebook_id）
 - 移动笔记：`move_note`（含note_id, from_notebook_id, to_notebook_id）
 - 批量导出：`export_batch_notes`（含scope, format, count，详见 2.9.2）
+- 导入 Markdown：`import_markdown_notes`（含count, notebook_id, success_count, failed_count，详见 2.10）
 
 **权限控制**：未登录 → 重定向到 `/login?redirect=/notes`
 
@@ -734,6 +737,93 @@ notes_backup_{yyyyMMddHHmmss}.zip
 
 ---
 
+### 2.10 导入 Markdown 笔记（需登录）
+
+**功能描述**：用户可将本地已有的 `.md` 文件批量导入到指定目录，并在导入前逐条修改笔记标题（重命名）。导入时后端解析 Markdown 内容并创建笔记，标题优先级为「用户重命名 > 正文首个一级标题 > 文件名」，正文原样保存，复用笔记创建时的 HTML 渲染与摘要逻辑。
+
+**导入格式与限制**：
+
+| 项目 | 说明 |
+|------|------|
+| 文件格式 | 仅支持 `.md` / `.markdown` |
+| 文件编码 | UTF-8（兼容 UTF-8 BOM），非 UTF-8 文件拒绝导入 |
+| 单文件大小 | ≤ 64KB（与 `notes.content` 的 TEXT 字段上限一致） |
+| 单次导入数量 | ≤ 100 个文件 |
+| 目标目录 | 必选，默认当前选中目录；`0` 表示「未分类」 |
+| 标题长度 | 1-200 字符，非法字符 `\ / : * ? " < > \|` 替换为 `_` |
+| 知识库 | 导入的笔记默认不开启知识库 |
+
+**导入入口**：
+- 笔记列表页工具栏「导入」按钮：目标目录默认为当前选中目录，可在弹窗内修改
+- 目录树右键菜单「导入 Markdown」：目标目录默认为该目录，可在弹窗内修改
+
+#### 2.10.1 选择文件与预览
+
+**交互逻辑**：
+1. 点击「导入」→ 打开 `ImportNotesModal`
+2. 顶部展示「导入到」目录选择器（目录树下拉），默认带入入口目录，必选
+3. 拖拽或点击选择 `.md` 文件，支持多选
+4. 前端本地校验扩展名、单文件大小、单次数量，非法文件即时标红并展示原因
+5. 校验通过的文件进入预览表格，逐条展示解析后的标题，支持直接编辑重命名或移除
+
+**预览表格**：
+
+| 列 | 说明 |
+|----|------|
+| 文件名 | 原始 `.md` 文件名 |
+| 笔记标题 | 可编辑输入框；默认取正文首个 `# ` 一级标题，无则取文件名（去掉扩展名） |
+| 字数 | 文件字符数 |
+| 状态 | 待导入 / 校验失败（附原因） |
+| 操作 | 移除该文件 |
+
+**标题解析规则**：
+- 用户在预览表格中填写了标题 → 使用用户填写的标题
+- 未填写 → 取正文第一个 `# ` 一级标题
+- 再无 → 取文件名（去掉 `.md` / `.markdown` 后缀）
+- 标题中的非法字符替换为 `_`，超长截断为 200 字符
+- 同目录内标题重复 → 后端自动追加 `(1)`、`(2)` 后缀区分
+
+#### 2.10.2 重命名与导入
+
+**交互逻辑**：
+1. 用户在预览表格中修改「笔记标题」完成重命名
+2. 点击「开始导入」→ 以 `multipart/form-data` 提交文件与标题映射
+3. 后端逐文件独立创建笔记，单个文件失败不影响其余文件
+4. 导入完成后展示结果：成功 N 篇 / 失败 M 篇，可展开查看失败明细
+5. 成功导入的笔记出现在目标目录列表顶部，弹窗关闭后自动刷新列表
+
+**输出展示**：
+
+| 状态 | 展示 |
+|------|------|
+| 导入中 | 进度条 + 「正在导入 x/y」 |
+| 全部成功 | Toast「成功导入 N 篇笔记」 |
+| 部分失败 | 结果弹窗：绿色成功数 + 红色失败文件列表及原因 |
+| 全部失败 | Toast「导入失败：{原因}」 |
+
+#### 2.10.3 验证规则与异常处理
+
+| 规则 | 提示文案 |
+|------|---------|
+| 未选择文件 | "请选择要导入的 Markdown 文件" |
+| 文件扩展名非 .md | "{文件名} 不是 Markdown 文件" |
+| 单文件超过 64KB | "{文件名} 超过 64KB，无法导入" |
+| 单次超过 100 个文件 | "单次最多导入100个文件，请分批导入" |
+| 文件编码非 UTF-8 | "{文件名} 编码不是 UTF-8，请转换后再导入" |
+| 文件内容为空 | "{文件名} 内容为空，已跳过" |
+| 标题为空或超长 | "笔记标题需为1-200字符" |
+| 目标目录不存在或已删除 | "目标目录不存在" |
+| 无权限操作他人目录 | "无权访问该目录" |
+
+**埋点需求**：
+- 打开导入弹窗：`open_import_modal`
+- 提交导入：`import_markdown_notes`（含count, notebook_id, success_count, failed_count）
+- 重命名导入笔记：`rename_import_note`
+
+**权限控制**：未登录 → 重定向到 `/login?redirect=/notes`；仅能导入到本人目录。
+
+---
+
 ## 3. 前端设计解决方案
 
 ### 3.1 技术栈选择
@@ -941,7 +1031,7 @@ export const useNotebookStore = create<NotebookState>((set) => ({
 | `AppLayout` | 全局布局（Header + 内容区） | children |
 | `NoteCard` | 笔记列表卡片 | note: NoteItem, onDelete, onClick, onMove |
 | `NotebookTree` | 目录树组件（支持展开/折叠/右键/拖拽） | tree, selectedId, onSelect, onContextMenu |
-| `NotebookContextMenu` | 目录右键菜单（新建/重命名/删除） | notebook, x, y, onClose, onCreate, onRename, onDelete |
+| `NotebookContextMenu` | 目录右键菜单（新建/重命名/导入/删除） | notebook, x, y, onClose, onCreate, onRename, onImport, onDelete |
 | `CreateNotebookModal` | 新建/重命名目录弹窗 | open, title, defaultValue, onOk, onCancel |
 | `MoveNoteModal` | 移动笔记到目录弹窗（目录树选择器） | open, noteId, onOk, onCancel |
 | `TrashTable` | 回收站列表表格（含分页/筛选/多选） | dataSource, loading, onRestore, onDelete, onBatchAction |
@@ -960,6 +1050,8 @@ export const useNotebookStore = create<NotebookState>((set) => ({
 | `ExportButton` | 单篇导出按钮（下拉选择格式 md/html/pdf） | noteId, loading, onExport(format) |
 | `BatchExportModal` | 批量导出弹窗（范围选择 + 格式选择） | open, selectedIds, notebookId, onOk, onCancel |
 | `ExportProgressModal` | 导出任务进度弹窗（进度条 + 状态轮询） | taskNo, onClose, onDownload |
+| `ImportNotesModal` | Markdown 批量导入弹窗（目录选择 + 文件选择 + 提交） | open, defaultNotebookId, onOk, onCancel |
+| `ImportFileTable` | 导入文件预览表格（标题重命名/移除/校验状态） | files, onChange, onRemove |
 
 ### 3.4 交互规范
 
@@ -1020,7 +1112,8 @@ export const useNotebookStore = create<NotebookState>((set) => ({
 - `highlight.js`：代码块语法高亮
 - `file-saver`：导出时携带 `Authorization` 请求头以 Blob 形式保存文件（浏览器原生 `<a download>` 无法附加 JWT 请求头）
 - 导出文件的打包（zip）、Markdown/HTML/JSON 生成由后端完成，前端仅负责触发与下载
-- 不上传/不打印/不涉及证书签名 → 无需上传组件
+- 导入时的文件解析、编码校验与标题提取由后端完成，前端仅负责本地预校验与标题编辑
+- 导入使用 Ant Design 内置 `Upload.Dragger` 选择文件，无需引入额外上传依赖；仅上传 Markdown 文本文件，不涉及图片/证书等二进制资源
 
 ---
 
@@ -1059,7 +1152,8 @@ nlog/
 │   │   ├── notebook_controller.go # 目录 CRUD
 │   │   ├── trash_controller.go  # 回收站（列表/恢复/彻底删除/清空）
 │   │   ├── knowledge_controller.go # 知识库（搜索/问答/统计/索引管理）
-│   │   └── export_controller.go  # 导出（单篇/批量/任务状态/下载/删除）
+│   │   ├── export_controller.go  # 导出（单篇/批量/任务状态/下载/删除）
+│   │   └── import_controller.go  # 导入（Markdown 批量导入/结果返回）
 │   ├── service/
 │   │   ├── auth_service.go      # 认证业务逻辑
 │   │   ├── note_service.go      # 笔记业务逻辑
@@ -1068,7 +1162,8 @@ nlog/
 │   │   ├── knowledge_service.go # 知识库业务逻辑
 │   │   ├── embedding_service.go # Embedding 调用服务（封装 OpenAI/本地模型）
 │   │   ├── chunk_service.go     # Markdown 分块服务
-│   │   └── export_service.go    # 导出业务逻辑（格式生成/打包/任务）
+│   │   ├── export_service.go    # 导出业务逻辑（格式生成/打包/任务）
+│   │   └── import_service.go    # 导入业务逻辑（解析/校验/批量创建笔记）
 │   ├── model/
 │   │   ├── user.go              # 用户模型
 │   │   ├── note.go              # 笔记模型
@@ -1091,6 +1186,7 @@ nlog/
 │   │   ├── hash/                # 密码哈希
 │   │   ├── validator/           # 参数校验
 │   │   ├── export/              # 导出文件生成（md/html/json/zip/pdf）
+│   │   ├── importer/            # Markdown 导入解析（编码校验/标题提取/文件名清洗）
 │   │   └── errcode/             # 统一错误码
 │   ├── queue/                   # 异步任务（Channel Worker）
 │   │   ├── index_task.go        # 知识库索引任务
@@ -1509,6 +1605,14 @@ CREATE TABLE `export_tasks` (
 - 数据库仅存储文件元数据（路径、大小、过期时间），不存储二进制内容
 - `expires_at` 默认 = 创建时间 + 24 小时，定时任务清理过期文件与记录
 - 批量导出超过 50 篇笔记时走异步任务，避免阻塞请求线程
+
+**导入文件处理**：
+- 导入不新增数据表，直接复用 `notes` 表；每个文件独立事务创建笔记，单文件失败不影响其余文件
+- 上传文件仅在内存或临时目录中解析，导入完成后立即清理，不持久化原始 `.md` 文件
+- 标题按「用户重命名 > 正文首个一级标题 > 文件名」解析，正文原样写入 `notes.content`
+- `content_html`、`summary` 复用笔记创建的渲染逻辑，导入的笔记默认 `is_knowledge=0`
+- 同目录标题重复时自动追加 `(1)`、`(2)` 后缀，避免列表中出现无法区分的重名笔记
+- 单文件限制 64KB（与 `notes.content` 的 TEXT 上限一致），单次最多 100 个文件
 
 **Markdown 分块策略**：
 - 分块大小默认 512 Tokens，重叠 64 Tokens（保证上下文连贯）
@@ -2535,6 +2639,84 @@ idle ──[开启知识库+保存]──> indexing ──[成功]──> done
 
 ---
 
+### 6.8 导入模块 API
+
+#### POST /api/v1/notes/import — 批量导入 Markdown
+
+**Headers**：`Authorization: Bearer {access_token}`，`Content-Type: multipart/form-data`
+
+**Form Data**：
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| files | file[] | 是 | Markdown 文件，支持多选；单文件 ≤ 64KB，单次 ≤ 100 个 |
+| notebook_id | int | 是 | 目标目录ID，`0` 表示「未分类」 |
+| titles | string | 否 | JSON 数组字符串，与 `files` 顺序一一对应；缺省或空字符串表示自动解析标题 |
+
+**说明**：
+- 仅接受 `.md` / `.markdown` 文件，编码必须为 UTF-8；非 UTF-8 文件在结果中标记失败，不影响其他文件
+- 标题优先级：`titles` 对应值 > 正文首个 `# ` 一级标题 > 文件名（去扩展名）
+- 每个文件独立创建笔记，部分失败仍返回 200，通过 `items[].status` 标识单文件结果
+- 同目录标题重复时，后端自动追加 `(1)`、`(2)` 后缀
+
+**Request 示例**：
+```bash
+curl -X POST "http://localhost:8080/api/v1/notes/import" \
+  -H "Authorization: Bearer {access_token}" \
+  -F "notebook_id=12" \
+  -F 'titles=["周报","架构笔记"]' \
+  -F "files=@周报.md" \
+  -F "files=@架构笔记.md"
+```
+
+**Response 200**：
+```json
+{
+  "code": 0,
+  "msg": "导入完成",
+  "data": {
+    "total": 3,
+    "success": 2,
+    "failed": 1,
+    "items": [
+      {
+        "file_name": "周报.md",
+        "note_id": 101,
+        "title": "2026年第49周周报",
+        "status": "success"
+      },
+      {
+        "file_name": "架构笔记.md",
+        "note_id": 102,
+        "title": "架构笔记",
+        "status": "success"
+      },
+      {
+        "file_name": "空文件.md",
+        "status": "failed",
+        "error": "文件内容为空，已跳过"
+      }
+    ]
+  }
+}
+```
+
+**Error**：
+```json
+// 400 - 未选择文件
+{ "code": 400, "msg": "请选择要导入的 Markdown 文件" }
+// 400 - 数量超限
+{ "code": 400, "msg": "单次最多导入100个文件，请分批导入" }
+// 403 - 无权限
+{ "code": 403, "msg": "无权访问该目录" }
+// 404 - 目录不存在
+{ "code": 404, "msg": "目标目录不存在" }
+// 413 - 单文件超限
+{ "code": 413, "msg": "单个文件超过64KB，无法导入" }
+```
+
+---
+
 ## 7. 部署与容器化
 
 ### 7.1 前端 Dockerfile
@@ -2903,11 +3085,12 @@ CHROME_BIN=/usr/bin/chromium-browser  # PDF 导出依赖的无头浏览器路径
 
 ---
 
-> **文档版本**：v2.1  
+> **文档版本**：v2.2  
 > **编写日期**：2026-06-10  
 > **更新记录**：
 >   - v1.1（2026-06-10）：增加目录管理功能  
 >   - v1.2（2026-06-10）：增加回收站功能（30天自动清理、手动恢复/彻底删除/一键清空）  
 >   - v2.0（2026-06-10）：增加 AI 知识库功能（向量索引/语义检索/RAG 问答/MCP服务）  
 >   - v2.1（2026-12-09）：增加笔记导出功能（单篇 md/html/pdf、批量 md/html/json 异步打包、导出任务与 24 小时有效期）  
+>   - v2.2（2026-12-09）：增加 Markdown 导入功能（批量选择 .md 文件、指定目标目录、导入前逐条重命名）  
 > **适用范围**：研发团队（前端 + 后端 + 测试 + 运维 + AI）

@@ -105,6 +105,13 @@ AI知识库流程：
       笔记数 > 50 → 创建异步导出任务 → 轮询进度 → 完成后下载
   导出文件下载链接 → 默认 24 小时有效 → 到期自动清理
 
+导入流程：
+  笔记列表页/目录右键 → 点击"导入" → 选择目标目录
+      → 选择本地 .md 文件（支持多选）→ 本地校验格式/大小/数量
+      → 预览列表逐条解析标题并支持重命名 → 提交导入
+      → 后端逐文件解析并创建笔记（单文件失败不影响其他文件）
+      → 返回导入结果（成功/失败明细）→ 刷新目标目录笔记列表
+
 异常流程：
   · Token 过期 → 自动刷新 Token，刷新失败 → 跳转登录页
   · 网络异常 → 提示"网络连接失败，请检查网络"
@@ -143,6 +150,8 @@ AI知识库流程：
 | 导出模块 | 单篇导出 | 详情/编辑页"导出"按钮 | 支持 .md / .html / .pdf，同步下载 |
 |  | 批量导出 | 列表页"批量导出"按钮 | 勾选/按目录/全部，支持 .md / .html / .json 打包下载 |
 |  | 导出任务中心 | 顶部头像菜单 | 查看异步导出任务进度与历史，下载/删除任务 |
+| 导入模块 | 导入 Markdown | 列表页"导入"按钮 / 目录右键菜单 | 选择本地 .md 文件，导入到指定目录 |
+|  | 导入预览与重命名 | 导入弹窗内 | 逐条预览解析标题，支持修改标题后再导入 |
 | 通用 | 404页面 | `*` | 未匹配路由提示 |
 
 ---
@@ -247,7 +256,7 @@ AI知识库流程：
 ┌──────────────┬─────────────────────────────────────────┐
 │   目录树      │   笔记列表区                              │
 │  (240px)     │                                         │
-│              │  [搜索框] [排序] [新建笔记]                 │
+│              │  [搜索框] [排序] [导入] [批量导出] [新建笔记]│
 │  📁 工作      │                                         │
 │    📄 周报     │  ┌─────────────────────────────┐       │
 │    📄 需求     │  │ 笔记卡片1                   │       │
@@ -264,7 +273,7 @@ AI知识库流程：
 **目录树交互**：
 - 默认选中"全部笔记"（根节点），展示所有笔记
 - 支持展开/折叠父目录，显示/隐藏子目录和子笔记数
-- 右键菜单（或点击目录旁 `···` 图标）：新建子目录、重命名、删除
+- 右键菜单（或点击目录旁 `···` 图标）：新建子目录、重命名、导入 Markdown、删除
 - 点击目录 → 右侧列表切换为该目录下的笔记（通过 `?notebook_id=` 路由参数）
 - 目录右侧显示该目录下的笔记数量 badge
 
@@ -275,6 +284,7 @@ AI知识库流程：
 4. 点击笔记卡片 → 进入编辑页
 5. 点击"新建笔记" → 进入新建页（自动带入当前目录）
 6. 点击删除 → 弹出确认弹窗 → 确认后删除
+7. 勾选笔记卡片复选框或点击"批量导出" → 弹出批量导出弹窗（详见 2.9.2）
 
 **输入项**：
 
@@ -285,6 +295,8 @@ AI知识库流程：
 | 目录切换 | 左侧目录树，点击切换筛选范围 |
 | 分页 | 底部页码，每页10条 |
 | 新建按钮 | 跳转 `/notes/new?notebook_id={当前目录ID}` |
+| 批量导出按钮 | 弹出批量导出弹窗，支持勾选/按目录/全部导出（详见 2.9.2） |
+| 卡片复选框 | 勾选笔记用于批量操作，支持全选当前页 |
 | 右键菜单 | 目录节点支持右键：新建子目录 / 重命名 / 删除 |
 
 **输出展示**：
@@ -311,6 +323,7 @@ AI知识库流程：
 - 重命名目录：`rename_notebook`（含notebook_id）
 - 删除目录：`delete_notebook`（含notebook_id）
 - 移动笔记：`move_note`（含note_id, from_notebook_id, to_notebook_id）
+- 批量导出：`export_batch_notes`（含scope, format, count，详见 2.9.2）
 
 **权限控制**：未登录 → 重定向到 `/login?redirect=/notes`
 
@@ -327,6 +340,7 @@ AI知识库流程：
 4. 点击"保存" → 调用保存接口
 5. 自动保存：每30秒自动保存一次草稿（仅本地，不触发接口）
 6. 点击"返回" → 若有未保存内容弹出确认
+7. 编辑已有笔记时可点击"导出" → 选择格式导出（仅导出已保存内容，详见 2.9.1）
 
 **输入项**：
 
@@ -360,6 +374,7 @@ AI知识库流程：
 - 开始编辑：`start_editing`
 - 保存笔记：`save_note`（含note_id, is_new）
 - 编辑器操作：`format_bold` / `format_italic` / `insert_image` 等
+- 单篇导出：`export_single_note`（含note_id, format）
 
 **权限控制**：未登录 → 重定向；非笔记所有者编辑别人笔记 → 403
 
@@ -372,14 +387,16 @@ AI知识库流程：
 **操作步骤**：
 1. 加载笔记内容，渲染为 HTML 展示
 2. 提供"编辑"按钮跳转到编辑页
+3. 提供"导出"按钮 → 下拉选择 Markdown / HTML / PDF（详见 2.9.1）
 
 **输出展示**：
 - 笔记标题 + 渲染后的正文
 - 创建时间、更新时间
-- 编辑按钮
+- 编辑按钮、导出按钮
 
 **埋点需求**：
 - 页面曝光：`page_view_note_detail`
+- 单篇导出：`export_single_note`（含note_id, format）
 
 ---
 
@@ -1075,10 +1092,13 @@ nlog/
 │   │   ├── validator/           # 参数校验
 │   │   ├── export/              # 导出文件生成（md/html/json/zip/pdf）
 │   │   └── errcode/             # 统一错误码
+│   ├── queue/                   # 异步任务（Channel Worker）
+│   │   ├── index_task.go        # 知识库索引任务
+│   │   └── export_worker.go     # 导出任务消费者
 │   └── router/
 │       └── router.go            # 路由注册
 ├── migrations/
-│   └── 001_init.sql             # 数据库迁移脚本
+│   └── 001_init.sql             # 数据库迁移脚本（含 export_tasks 表）
 ├── docs/
 │   └── PRD-笔记产品设计文档.md
 ├── Dockerfile
@@ -2602,12 +2622,19 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 # --- Stage 2: Runtime ---
 FROM alpine:3.20
 
-RUN apk add --no-cache ca-certificates tzdata curl
+# chromium：PDF 导出依赖无头浏览器（chromedp）
+RUN apk add --no-cache ca-certificates tzdata curl chromium \
+    && ln -sf /usr/bin/chromium-browser /usr/bin/chromium 2>/dev/null || true
 ENV TZ=Asia/Shanghai
+ENV CHROME_BIN=/usr/bin/chromium-browser
 
 WORKDIR /app
 COPY --from=builder /server .
 COPY --from=builder /app/.env.example .env
+
+# 导出文件存储目录（生产环境建议挂载持久化卷或改用对象存储）
+RUN mkdir -p /data/exports
+VOLUME ["/data/exports"]
 
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
@@ -2761,8 +2788,15 @@ services:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
       MILVUS_HOST: milvus
       MILVUS_PORT: 19530
+      EXPORT_DIR: /data/exports
+      EXPORT_SYNC_THRESHOLD: 50
+      EXPORT_MAX_COUNT: 5000
+      EXPORT_EXPIRE_HOURS: 24
+      CHROME_BIN: /usr/bin/chromium-browser
     ports:
       - "8080:8080"
+    volumes:
+      - export_data:/data/exports
     depends_on:
       mysql:
         condition: service_healthy
@@ -2799,6 +2833,8 @@ volumes:
     driver: local
   milvus_data:
     driver: local
+  export_data:
+    driver: local
 
 networks:
   nlog-network:
@@ -2812,7 +2848,7 @@ networks:
 | MySQL | 2核 | 4GB | 50GB SSD | 关系型数据存储 |
 | Redis | 1核 | 2GB | 10GB | 缓存 + Session |
 | Milvus(etcd+minio) | 4核 | 8GB | 100GB SSD | 向量数据库（含依赖），向量维度1536 |
-| Backend | 2核 | 2GB | 10GB | Go二进制约15MB |
+| Backend | 2核 | 2GB | 10GB | Go二进制约15MB；内置 Chromium 后内存建议 4GB（PDF 导出时单实例峰值约 +500MB） |
 | Frontend (Nginx) | 1核 | 512MB | 5GB | 静态资源 |
 | **总计** | **10核** | **16.5GB** | **175GB** | 建议 8核16GB 云服务器起步（知识库功能可后续扩展） |
 
@@ -2856,14 +2892,22 @@ EMBEDDING_MODEL=text-embedding-3-small
 # 向量数据库配置
 MILVUS_HOST=127.0.0.1
 MILVUS_PORT=19530
+
+# 笔记导出配置
+EXPORT_DIR=/data/exports          # 导出文件落盘目录
+EXPORT_SYNC_THRESHOLD=50          # 同步导出阈值：≤该数量同步打包，超过则异步任务
+EXPORT_MAX_COUNT=5000             # 单次批量导出上限
+EXPORT_EXPIRE_HOURS=24            # 导出文件下载有效期（小时）
+CHROME_BIN=/usr/bin/chromium-browser  # PDF 导出依赖的无头浏览器路径
 ```
 
 ---
 
-> **文档版本**：v2.0  
+> **文档版本**：v2.1  
 > **编写日期**：2026-06-10  
 > **更新记录**：
 >   - v1.1（2026-06-10）：增加目录管理功能  
 >   - v1.2（2026-06-10）：增加回收站功能（30天自动清理、手动恢复/彻底删除/一键清空）  
 >   - v2.0（2026-06-10）：增加 AI 知识库功能（向量索引/语义检索/RAG 问答/MCP服务）  
+>   - v2.1（2026-12-09）：增加笔记导出功能（单篇 md/html/pdf、批量 md/html/json 异步打包、导出任务与 24 小时有效期）  
 > **适用范围**：研发团队（前端 + 后端 + 测试 + 运维 + AI）

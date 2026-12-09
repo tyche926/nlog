@@ -97,6 +97,14 @@ AI知识库流程：
   AI检索请求 → 向量相似度搜索 → Top-K chunks → RAG问答
   笔记删除（回收站） → 同时从向量库删除
 
+导出流程：
+  单篇导出 → 详情/编辑页点击"导出" → 选择格式(md/html/pdf)
+      md/html/pdf → 后端同步生成文件流 → 浏览器下载
+  批量导出 → 列表页勾选/按目录/全部 → 选择格式(md/html/json)
+      笔记数 ≤ 50 → 同步打包 → 浏览器下载
+      笔记数 > 50 → 创建异步导出任务 → 轮询进度 → 完成后下载
+  导出文件下载链接 → 默认 24 小时有效 → 到期自动清理
+
 异常流程：
   · Token 过期 → 自动刷新 Token，刷新失败 → 跳转登录页
   · 网络异常 → 提示"网络连接失败，请检查网络"
@@ -132,6 +140,9 @@ AI知识库流程：
 |  | 彻底删除 | 按钮 | 物理删除，不可恢复 |
 |  | 一键清空 | 按钮 | 彻底删除回收站内所有内容 |
 |  | 30天自动清理 | 定时任务 | 每天凌晨3点清理超过30天的内容 |
+| 导出模块 | 单篇导出 | 详情/编辑页"导出"按钮 | 支持 .md / .html / .pdf，同步下载 |
+|  | 批量导出 | 列表页"批量导出"按钮 | 勾选/按目录/全部，支持 .md / .html / .json 打包下载 |
+|  | 导出任务中心 | 顶部头像菜单 | 查看异步导出任务进度与历史，下载/删除任务 |
 | 通用 | 404页面 | `*` | 未匹配路由提示 |
 
 ---
@@ -572,6 +583,140 @@ AI知识库流程：
 
 ---
 
+### 2.9 导出笔记（需登录）
+
+**功能描述**：用户可将单篇或多篇笔记导出为 Markdown、HTML、JSON、PDF 等格式文件，便于本地备份、迁移、分享或打印。单篇导出同步返回文件；批量导出笔记数超过阈值时走异步任务，避免阻塞请求。
+
+**导出格式与用途**：
+
+| 格式 | 扩展名 | 适用场景 | 生成方式 |
+|------|--------|---------|---------|
+| Markdown | `.md` | 迁移到其他笔记软件（Obsidian/Notion/Typora） | 后端直接输出原始 `content` |
+| HTML | `.html` | 网页预览、打印、分享 | 后端用 `content_html` 包装完整 HTML 模板 |
+| PDF | `.pdf` | 打印、归档、正式文档 | 后端用无头 Chrome（chromedp）渲染 `content_html` 生成 |
+| JSON | `.json` | 全量备份与恢复（含目录结构） | 批量导出专用，序列化目录+笔记元数据与正文 |
+
+> PDF 生成依赖后端容器内置无头浏览器（chromedp + Chrome），需在 Docker 镜像中安装 Chromium。
+
+**导出范围**：
+
+| 范围 | 触发位置 | 说明 |
+|------|---------|------|
+| 单篇 | 笔记详情页 / 编辑页「导出」按钮 | 仅当前笔记，同步下载 |
+| 勾选笔记 | 笔记列表页「批量导出」 | 勾选若干笔记，异步打包 |
+| 按目录 | 笔记列表页「批量导出」 | 导出当前目录（含子目录）下全部笔记 |
+| 全部 | 笔记列表页「批量导出」 | 导出该用户全部笔记 |
+
+#### 2.9.1 单篇导出
+
+**触发方式**：笔记详情页（`/notes/:id`）工具栏「导出」按钮；编辑页工具栏「导出」按钮。
+
+**交互逻辑**：
+1. 点击「导出」→ 弹出下拉菜单：`Markdown (.md)` / `HTML (.html)` / `PDF (.pdf)`
+2. 选择格式 → 前端以 `Authorization` 请求头调用单篇导出接口
+3. 后端同步生成文件流返回 → 前端以 Blob 保存到本地
+4. 文件名规则：`{笔记标题}_{yyyyMMddHHmmss}.{ext}`（标题中的非法字符替换为 `_`）
+
+**输出展示**：
+- 导出中：按钮显示 Loading（`Spin`），禁用重复点击
+- 导出成功：右上角 Toast「导出成功」
+- 导出失败：Toast「导出失败：{错误信息}」
+
+**验证规则**：
+
+| 规则 | 提示文案 |
+|------|---------|
+| 笔记不存在或已删除 | "笔记不存在" |
+| 无权限访问他人笔记 | "无权访问该笔记" |
+| 笔记内容为空 | "笔记内容为空，无法导出" |
+
+**埋点需求**：
+- 单篇导出：`export_single_note`（含note_id, format）
+
+#### 2.9.2 批量导出
+
+**触发方式**：笔记列表页工具栏「批量导出」按钮。
+
+**弹窗输入项**：
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| 导出范围 | radio | 是 | 勾选笔记 / 当前目录（含子目录）/ 全部笔记 |
+| 导出格式 | radio | 是 | Markdown(.md) / HTML(.html) / JSON(.json) |
+| 是否包含子目录 | checkbox | 否 | 仅「当前目录」范围时可选，默认勾选 |
+
+**交互逻辑**：
+1. 点击「批量导出」→ 弹出 `BatchExportModal`
+2. 选择范围与格式 → 点击「开始导出」
+3. 后端计算笔记数量：
+   - `total ≤ 50`：同步打包返回文件流，前端直接下载
+   - `total > 50`：创建异步导出任务，返回 `task_no`，进入进度弹窗
+4. 进度弹窗每 2 秒轮询任务状态，进度条实时更新
+5. 完成后展示「下载」按钮，点击下载 zip 文件
+
+**输出展示**：
+
+| 状态 | 展示 |
+|------|------|
+| 打包中 | 进度条 + 「正在导出 x/y 篇」 |
+| 完成 | 绿色「导出完成」+「下载」按钮 |
+| 失败 | 红色「导出失败：{原因}」+「重试」按钮 |
+
+**打包结构**（zip 内目录）：
+```
+notes_backup_{yyyyMMddHHmmss}.zip
+├── 工作/
+│   ├── 周报_xxx.md
+│   └── 需求_xxx.md
+├── 学习/
+│   └── 笔记_xxx.md
+└── 未分类/
+    └── 随想_xxx.md
+```
+（JSON 格式则为单个 `notes_backup.json`，包含目录树 + 笔记数组）
+
+**验证规则**：
+
+| 规则 | 提示文案 |
+|------|---------|
+| 勾选笔记为空 | "请先选择要导出的笔记" |
+| 当前目录下无笔记 | "该目录下没有可导出的笔记" |
+| 全部笔记为空 | "暂无可导出的笔记" |
+| 超过单次导出上限（5000篇） | "单次最多导出5000篇笔记，请分批导出" |
+
+**埋点需求**：
+- 批量导出：`export_batch_notes`（含scope, format, count）
+
+#### 2.9.3 导出任务中心
+
+**页面位置**：顶部头像下拉菜单 →「导出记录」，以抽屉/弹窗展示。
+
+**展示内容**：
+
+| 字段 | 说明 |
+|------|------|
+| 文件名 | 可点击下载（未过期） |
+| 范围/格式 | 导出范围 + 格式标签 |
+| 状态 | 处理中 / 已完成 / 失败 |
+| 笔记数 | 导出笔记总数 |
+| 创建时间 | 任务创建时间 |
+| 有效期 | 剩余下载有效时长（24小时） |
+| 操作 | 下载 / 删除记录 |
+
+**操作逻辑**：
+- 处理中：仅展示进度，不可下载
+- 已完成：可下载、可删除记录
+- 失败：展示失败原因，可删除记录
+- 过期：文件与记录由定时任务自动清理
+
+**埋点需求**：
+- 打开导出记录：`open_export_history`
+- 下载导出文件：`download_export_file`（含task_no）
+
+**权限控制**：未登录 → 重定向到 `/login?redirect=/notes`；仅能查看/下载本人导出任务。
+
+---
+
 ## 3. 前端设计解决方案
 
 ### 3.1 技术栈选择
@@ -795,6 +940,9 @@ export const useNotebookStore = create<NotebookState>((set) => ({
 | `MarkdownEditor` | Markdown编辑器封装 | value, onChange, placeholder |
 | `MarkdownPreview` | Markdown渲染预览 | content |
 | `Toast` | 轻提示 | message, type: 'success'\|'error'\|'info' |
+| `ExportButton` | 单篇导出按钮（下拉选择格式 md/html/pdf） | noteId, loading, onExport(format) |
+| `BatchExportModal` | 批量导出弹窗（范围选择 + 格式选择） | open, selectedIds, notebookId, onOk, onCancel |
+| `ExportProgressModal` | 导出任务进度弹窗（进度条 + 状态轮询） | taskNo, onClose, onDownload |
 
 ### 3.4 交互规范
 
@@ -836,7 +984,8 @@ export const useNotebookStore = create<NotebookState>((set) => ({
     "marked": "^12.0.0",
     "highlight.js": "^11.9.0",
     "dayjs": "^1.11.11",
-    "dompurify": "^3.1.0"
+    "dompurify": "^3.1.0",
+    "file-saver": "^2.0.5"
   },
   "devDependencies": {
     "typescript": "^5.4.0",
@@ -852,6 +1001,8 @@ export const useNotebookStore = create<NotebookState>((set) => ({
 - `dompurify`：渲染 Markdown 前做 XSS 过滤
 - `marked`：Markdown 解析
 - `highlight.js`：代码块语法高亮
+- `file-saver`：导出时携带 `Authorization` 请求头以 Blob 形式保存文件（浏览器原生 `<a download>` 无法附加 JWT 请求头）
+- 导出文件的打包（zip）、Markdown/HTML/JSON 生成由后端完成，前端仅负责触发与下载
 - 不上传/不打印/不涉及证书签名 → 无需上传组件
 
 ---
@@ -890,7 +1041,8 @@ nlog/
 │   │   ├── note_controller.go   # 笔记 CRUD
 │   │   ├── notebook_controller.go # 目录 CRUD
 │   │   ├── trash_controller.go  # 回收站（列表/恢复/彻底删除/清空）
-│   │   └── knowledge_controller.go # 知识库（搜索/问答/统计/索引管理）
+│   │   ├── knowledge_controller.go # 知识库（搜索/问答/统计/索引管理）
+│   │   └── export_controller.go  # 导出（单篇/批量/任务状态/下载/删除）
 │   ├── service/
 │   │   ├── auth_service.go      # 认证业务逻辑
 │   │   ├── note_service.go      # 笔记业务逻辑
@@ -898,19 +1050,22 @@ nlog/
 │   │   ├── trash_service.go     # 回收站业务逻辑
 │   │   ├── knowledge_service.go # 知识库业务逻辑
 │   │   ├── embedding_service.go # Embedding 调用服务（封装 OpenAI/本地模型）
-│   │   └── chunk_service.go     # Markdown 分块服务
+│   │   ├── chunk_service.go     # Markdown 分块服务
+│   │   └── export_service.go    # 导出业务逻辑（格式生成/打包/任务）
 │   ├── model/
 │   │   ├── user.go              # 用户模型
 │   │   ├── note.go              # 笔记模型
 │   │   ├── notebook.go          # 目录模型
-│   │   └── note_chunk.go        # 笔记分块模型
+│   │   ├── note_chunk.go        # 笔记分块模型
+│   │   └── export_task.go       # 导出任务模型
 │   ├── repository/
 │   │   ├── user_repo.go         # 用户数据访问
 │   │   ├── note_repo.go         # 笔记数据访问
 │   │   ├── notebook_repo.go     # 目录数据访问
 │   │   ├── trash_repo.go        # 回收站数据访问
 │   │   ├── chunk_repo.go        # 分块数据访问
-│   │   └── vector_repo.go       # 向量库数据访问（Milvus/Qdrant SDK）
+│   │   ├── vector_repo.go       # 向量库数据访问（Milvus/Qdrant SDK）
+│   │   └── export_repo.go       # 导出任务数据访问
 │   ├── dto/
 │   │   ├── request/             # 请求 DTO
 │   │   └── response/            # 响应 DTO
@@ -918,6 +1073,7 @@ nlog/
 │   │   ├── jwt/                 # JWT 工具
 │   │   ├── hash/                # 密码哈希
 │   │   ├── validator/           # 参数校验
+│   │   ├── export/              # 导出文件生成（md/html/json/zip/pdf）
 │   │   └── errcode/             # 统一错误码
 │   └── router/
 │       └── router.go            # 路由注册
@@ -990,6 +1146,7 @@ func RateLimitMiddleware(rate int) gin.HandlerFunc {
 | 笔记详情缓存 | `note:{note_id}` | 10min | 读多写少，加速访问 |
 | API限流计数 | `ratelimit:{ip}:{api}` | 1min | 滑动窗口计数器 |
 | 密码重置验证码 | `reset_code:{email}` | 5min | 6位数字验证码 |
+| 导出任务进度缓存 | `export_task:{task_no}` | 24h | 异步导出任务状态/进度，轮询接口读取，任务完成后主动失效 |
 
 ### 4.5 定时任务与异步队列
 
@@ -997,6 +1154,7 @@ func RateLimitMiddleware(rate int) gin.HandlerFunc {
 - 清理过期Token记录：每天凌晨2点执行
 - 清理登录失败计数：每小时执行
 - **回收站自动清理**：每天凌晨3点执行 —— 物理删除 `deleted_at < NOW() - INTERVAL 30 DAY` 的笔记和目录
+- **导出文件清理**：每天凌晨4点执行 —— 物理删除 `export_tasks.expires_at < NOW()` 的导出文件与任务记录
 
 **回收站清理任务实现**：
 ```go
@@ -1050,6 +1208,40 @@ func StartIndexWorker(db *gorm.DB, embeddingSvc *EmbeddingService, vectorRepo *V
             chunkRepo.DeleteByNoteID(task.NoteID)
             noteRepo.UpdateIndexStatus(task.NoteID, "idle")
         }
+    }
+}
+```
+
+**导出异步任务实现**：
+```go
+// internal/queue/export_task.go
+type ExportTask struct {
+    TaskNo     string  `json:"task_no"`
+    UserID     int64   `json:"user_id"`
+    Scope      string  `json:"scope"`        // selected | notebook | all
+    Format     string  `json:"format"`       // md | html | json
+    NoteIDs    []int64 `json:"note_ids,omitempty"`
+    NotebookID int64   `json:"notebook_id,omitempty"`
+}
+
+// 全局导出任务队列（带缓冲 Channel，容量 100）
+var ExportQueue = make(chan ExportTask, 100)
+
+// internal/queue/export_worker.go
+func StartExportWorker(db *gorm.DB, exportSvc *export.Service) {
+    for task := range ExportQueue {
+        // 1. 更新任务状态 processing
+        exportSvc.UpdateStatus(task.TaskNo, "processing")
+        // 2. 按 scope 查询待导出笔记
+        notes := exportSvc.LoadNotes(task)
+        // 3. 生成文件：md/html/json（md/html 多文件时打包 zip）
+        filePath, err := exportSvc.Generate(task, notes)
+        if err != nil {
+            exportSvc.UpdateStatus(task.TaskNo, "failed", err.Error())
+            continue
+        }
+        // 4. 更新任务状态 done + 文件路径 + 过期时间
+        exportSvc.Complete(task.TaskNo, filePath)
     }
 }
 ```
@@ -1232,6 +1424,34 @@ CREATE TABLE `refresh_tokens` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='刷新令牌表';
 ```
 
+#### 表6：`export_tasks` 导出任务表
+
+```sql
+CREATE TABLE `export_tasks` (
+  `id`              BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT       COMMENT '任务ID',
+  `task_no`         VARCHAR(64)      NOT NULL                      COMMENT '任务唯一编号(UUID)',
+  `user_id`         BIGINT UNSIGNED  NOT NULL                      COMMENT '所属用户ID',
+  `scope`           VARCHAR(20)      NOT NULL                      COMMENT '导出范围:selected/notebook/all',
+  `format`          VARCHAR(10)      NOT NULL                      COMMENT '导出格式:md/html/json',
+  `notebook_id`     BIGINT UNSIGNED  NOT NULL DEFAULT 0            COMMENT '范围对应目录ID(scope=notebook时有效)',
+  `note_ids`        TEXT             DEFAULT NULL                  COMMENT '选中笔记ID列表(JSON数组,scope=selected时有效)',
+  `total_count`     INT UNSIGNED     NOT NULL DEFAULT 0            COMMENT '待导出笔记总数',
+  `status`          VARCHAR(20)      NOT NULL DEFAULT 'pending'    COMMENT '状态:pending/processing/done/failed',
+  `file_name`       VARCHAR(255)     DEFAULT ''                    COMMENT '导出文件名',
+  `file_path`       VARCHAR(500)     DEFAULT ''                    COMMENT '导出文件存储路径',
+  `file_size`       BIGINT UNSIGNED  NOT NULL DEFAULT 0            COMMENT '文件大小(字节)',
+  `error_msg`       VARCHAR(500)     DEFAULT ''                    COMMENT '失败原因',
+  `expires_at`      DATETIME         DEFAULT NULL                  COMMENT '下载链接过期时间',
+  `created_at`      DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at`      DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_task_no` (`task_no`),
+  KEY `idx_user_created` (`user_id`, `created_at`),
+  KEY `idx_status` (`status`),
+  KEY `idx_expires_at` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='笔记导出任务表';
+```
+
 ### 5.3 数据库设计说明
 
 **分表策略**：
@@ -1263,6 +1483,12 @@ CREATE TABLE `refresh_tokens` (
 - 恢复操作：`deleted_at = NULL, status = 1`
 - 彻底删除：`DELETE FROM table` 物理删除
 - 30天自动清理通过 `idx_deleted_at` 索引高效定位过期数据
+
+**导出文件存储**：
+- 导出文件落盘至本地可挂载卷（如 `/data/exports/`，生产环境可替换为对象存储 OSS/S3）
+- 数据库仅存储文件元数据（路径、大小、过期时间），不存储二进制内容
+- `expires_at` 默认 = 创建时间 + 24 小时，定时任务清理过期文件与记录
+- 批量导出超过 50 篇笔记时走异步任务，避免阻塞请求线程
 
 **Markdown 分块策略**：
 - 分块大小默认 512 Tokens，重叠 64 Tokens（保证上下文连贯）
@@ -2129,6 +2355,161 @@ idle ──[开启知识库+保存]──> indexing ──[成功]──> done
     "note_id": 5,
     "status": "indexing"
   }
+}
+```
+
+---
+
+### 6.7 导出模块 API
+
+#### GET /api/v1/notes/:id/export — 单篇导出
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**Query Parameters**：
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| format | string | 是 | 导出格式：`md` / `html` / `pdf` |
+
+**Response 200**（文件流，非 JSON）：
+
+| 格式 | Content-Type | Content-Disposition |
+|------|-------------|---------------------|
+| md | text/markdown; charset=utf-8 | attachment; filename="{标题}_{时间戳}.md" |
+| html | text/html; charset=utf-8 | attachment; filename="{标题}_{时间戳}.html" |
+| pdf | application/pdf | attachment; filename="{标题}_{时间戳}.pdf" |
+
+**Error**：
+```json
+// 404
+{ "code": 404, "msg": "笔记不存在" }
+// 403
+{ "code": 403, "msg": "无权访问该笔记" }
+```
+
+---
+
+#### POST /api/v1/export/tasks — 创建导出任务（批量导出）
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**Request Body**：
+```json
+{
+  "scope": "selected",
+  "format": "md",
+  "note_ids": [1, 2, 3],
+  "notebook_id": 0,
+  "include_children": true
+}
+```
+
+**请求参数说明**：
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| scope | string | 是 | `selected`（勾选）/ `notebook`（按目录）/ `all`（全部） |
+| format | string | 是 | `md` / `html` / `json` |
+| note_ids | array | 否 | scope=selected 时必填，笔记ID数组 |
+| notebook_id | int | 否 | scope=notebook 时必填，目录ID |
+| include_children | bool | 否 | scope=notebook 时是否含子目录，默认 true |
+
+**Response 200（同步，≤50篇）**：直接返回文件流（同单篇导出）。
+
+**Response 202（异步，>50篇）**：
+```json
+{
+  "code": 0,
+  "msg": "导出任务已创建",
+  "data": {
+    "task_no": "exp_9f2c1a7b8d",
+    "status": "pending",
+    "total_count": 320
+  }
+}
+```
+
+**Error**：
+```json
+// 400 - 参数错误
+{ "code": 400, "msg": "请先选择要导出的笔记" }
+// 400 - 超上限
+{ "code": 400, "msg": "单次最多导出5000篇笔记，请分批导出" }
+```
+
+---
+
+#### GET /api/v1/export/tasks/:task_no — 查询导出任务状态
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**Response 200**：
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": {
+    "task_no": "exp_9f2c1a7b8d",
+    "scope": "selected",
+    "format": "md",
+    "status": "processing",
+    "total_count": 320,
+    "completed_count": 128,
+    "file_name": "",
+    "error_msg": "",
+    "expires_at": "2026-06-11T10:00:00+08:00",
+    "created_at": "2026-06-10T10:00:00+08:00"
+  }
+}
+```
+
+**状态枚举**：`pending`（排队中）/ `processing`（处理中）/ `done`（完成）/ `failed`（失败）
+
+**Error**：
+```json
+// 404
+{ "code": 404, "msg": "导出任务不存在" }
+// 403
+{ "code": 403, "msg": "无权访问该任务" }
+```
+
+---
+
+#### GET /api/v1/export/tasks/:task_no/download — 下载导出文件
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**说明**：仅 `status=done` 且未过期时可下载，返回文件流（zip 或 json）。
+
+**Response 200**（文件流）：
+- zip：`Content-Type: application/zip`，`Content-Disposition: attachment; filename="notes_backup_{时间戳}.zip"`
+- json：`Content-Type: application/json`，`Content-Disposition: attachment; filename="notes_backup_{时间戳}.json"`
+
+**Error**：
+```json
+// 404
+{ "code": 404, "msg": "导出任务不存在" }
+// 409 - 任务未完成
+{ "code": 409, "msg": "导出任务尚未完成" }
+// 410 - 文件已过期
+{ "code": 410, "msg": "下载链接已过期，请重新导出" }
+```
+
+---
+
+#### DELETE /api/v1/export/tasks/:task_no — 删除导出记录
+
+**Headers**：`Authorization: Bearer {access_token}`
+
+**说明**：删除导出任务记录及对应文件（仅本人可删）。
+
+**Response 200**：
+```json
+{
+  "code": 0,
+  "msg": "已删除",
+  "data": null
 }
 ```
 

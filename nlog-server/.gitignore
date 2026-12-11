@@ -1,0 +1,10 @@
+# 环境与本地文件
+.env
+*.exe
+/server
+/exports/
+/data/
+
+# IDE
+.idea/
+.vscode/

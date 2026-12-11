@@ -1,0 +1,94 @@
+# docker-compose.yml —— nlog v0.1 后端本地/服务器部署
+# v0.1 范围：MySQL + Redis + Backend。Milvus（知识库）随后续版本加入。
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: nlog-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-Root@123456}
+      MYSQL_DATABASE: nlog
+      MYSQL_USER: nlog_user
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-Nlog@2026}
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+      - --ngram_token_size=2
+    networks:
+      - nlog-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: nlog-redis
+    restart: always
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-Redis@2026}
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - nlog-network
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-Redis@2026}
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: nlog-backend:latest
+    container_name: nlog-backend
+    restart: always
+    env_file:
+      - .env
+    environment:
+      APP_PORT: 8080
+      DB_HOST: mysql
+      DB_PORT: 3306
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      EXPORT_DIR: /data/exports
+      CHROME_BIN: /usr/bin/chromium-browser
+    ports:
+      - "8080:8080"
+    volumes:
+      # 导出文件与配置外置挂载，便于调试与持久化
+      - export_data:/data/exports
+      - ./.env:/app/.env:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - nlog-network
+
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+  export_data:
+    driver: local
+
+networks:
+  nlog-network:
+    driver: bridge

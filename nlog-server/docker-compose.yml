@@ -61,8 +61,7 @@ services:
       - .env
     environment:
       APP_PORT: 8080
-      DB_HOST: mysql
-      DB_PORT: 3306
+      DB_DSN: "nlog_user:${MYSQL_PASSWORD:-Nlog@2026}@tcp(mysql:3306)/nlog?charset=utf8mb4&parseTime=True&loc=Local"
       REDIS_HOST: redis
       REDIS_PORT: 6379
       EXPORT_DIR: /data/exports

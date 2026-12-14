@@ -16,11 +16,7 @@ type Config struct {
 	AppEnv   string // development / production
 	LogLevel string
 
-	DBHost     string
-	DBPort     string
-	DBUser     string
-	DBPassword string
-	DBName     string
+	DBDSN string // MySQL 连接串，如 user:pass@tcp(host:port)/db?charset=utf8mb4&parseTime=True&loc=Local
 
 	RedisHost     string
 	RedisPort     string
@@ -58,11 +54,7 @@ func Load(envFilePath string) (*Config, error) {
 		AppEnv:   v.GetString("app.env"),
 		LogLevel: v.GetString("app.log_level"),
 
-		DBHost:     v.GetString("db.host"),
-		DBPort:     v.GetString("db.port"),
-		DBUser:     v.GetString("db.user"),
-		DBPassword: v.GetString("db.password"),
-		DBName:     v.GetString("db.name"),
+		DBDSN: v.GetString("db.dsn"),
 
 		RedisHost:     v.GetString("redis.host"),
 		RedisPort:     v.GetString("redis.port"),
@@ -89,10 +81,9 @@ func Load(envFilePath string) (*Config, error) {
 	return c, nil
 }
 
-// DSN 返回 MySQL 连接串。
+// DSN 返回 MySQL 连接串（DB_DSN，原 host/port/user/password/name 分项配置已合并）。
 func (c *Config) DSN() string {
-	return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
-		c.DBUser, c.DBPassword, c.DBHost, c.DBPort, c.DBName)
+	return c.DBDSN
 }
 
 // RedisAddr 返回 Redis 地址 host:port。
@@ -107,11 +98,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("app.env", "development")
 	v.SetDefault("app.log_level", "info")
 
-	v.SetDefault("db.host", "127.0.0.1")
-	v.SetDefault("db.port", "3306")
-	v.SetDefault("db.user", "nlog_user")
-	v.SetDefault("db.password", "Nlog@2026")
-	v.SetDefault("db.name", "nlog")
+	v.SetDefault("db.dsn", "nlog_user:Nlog@2026@tcp(127.0.0.1:3306)/nlog?charset=utf8mb4&parseTime=True&loc=Local")
 
 	v.SetDefault("redis.host", "127.0.0.1")
 	v.SetDefault("redis.port", "6379")

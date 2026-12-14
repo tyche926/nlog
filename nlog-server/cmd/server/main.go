@@ -92,7 +92,7 @@ func mustConnectMySQL(cfg *config.Config) *gorm.DB {
 				sqlDB.SetMaxOpenConns(100)
 				sqlDB.SetConnMaxLifetime(time.Hour)
 			}
-			log.Printf("MySQL 连接成功: %s:%s/%s", cfg.DBHost, cfg.DBPort, cfg.DBName)
+			log.Printf("MySQL 连接成功") // 不打印 DSN，避免泄漏密码
 			return db
 		}
 		log.Printf("MySQL 连接失败（第 %d/10 次）：%v，3 秒后重试", attempt, err)

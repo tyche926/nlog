@@ -56,11 +56,7 @@ services:
       APP_PORT: 8080
       APP_ENV: production
       LOG_LEVEL: info
-      DB_HOST: mysql
-      DB_PORT: 3306
-      DB_USER: nlog_user
-      DB_PASSWORD: ${MYSQL_PASSWORD:-Nlog@2026}
-      DB_NAME: nlog
+      DB_DSN: "nlog_user:${MYSQL_PASSWORD:-Nlog@2026}@tcp(mysql:3306)/nlog?charset=utf8mb4&parseTime=True&loc=Local"
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-Redis@2026}

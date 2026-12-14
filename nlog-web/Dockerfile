@@ -26,7 +26,7 @@ FROM nginx:1.27-alpine
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 # nginx 配置模板（BACKEND_UPSTREAM 由 envsubst 渲染到 /etc/nginx/conf.d/default.conf）
-COPY nginx/ /etc/nginx/templates/
+COPY nginx/templates/ /etc/nginx/templates/
 
 ENV BACKEND_UPSTREAM=http://backend:8080
 ENV TZ=Asia/Shanghai

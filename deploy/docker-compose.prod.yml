@@ -74,7 +74,7 @@ services:
       EXPORT_SYNC_THRESHOLD: 50
       EXPORT_MAX_COUNT: 5000
       EXPORT_EXPIRE_HOURS: 24
-      CHROME_BIN: /usr/bin/chromium-browser
+      # CHROME_BIN: /usr/bin/chromium-browser  # PDF 导出已停用（镜像已裁剪 chromium）
       TZ: Asia/Shanghai
     ports:
       # 仅调试时对外暴露；纯反代场景可注释掉，前端 Nginx 已代理 /api

@@ -1,14 +1,13 @@
-// Package export 导出文件纯生成逻辑：HTML 模板、zip 打包、JSON 备份、PDF 渲染、文件名清洗。
+// Package export 导出文件纯生成逻辑：HTML 模板、zip 打包、JSON 备份、文件名清洗。
+// PDF 渲染已注释停用（见 pdf.go）。
 // 不依赖数据库，方便单测。
 package export
 
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -127,18 +126,21 @@ func SanitizeFilename(name string) string {
 	return name
 }
 
-// RenderPDF 使用无头 Chrome 将 HTML 渲染为 PDF（chromedp）。
-// Chrome 未安装时返回可读错误。
-func RenderPDF(ctx context.Context, htmlContent []byte, outPath string, chromeBin string) error {
-	if _, err := exec.LookPath(chromeLookupPath(chromeBin)); err != nil {
-		return fmt.Errorf("PDF 导出需要服务器安装 Chromium/Chrome（未找到可执行文件）")
-	}
-	return renderPDFWithChromedp(ctx, htmlContent, outPath, chromeBin)
-}
+// PDF 导出功能已注释停用（裁剪镜像 Chromium 依赖），恢复方式见 pdf.go 顶部说明。
+// import ("context"; "os/exec") 与 RenderPDF/chromeLookupPath 一并注释。
 
-func chromeLookupPath(chromeBin string) string {
-	if chromeBin != "" {
-		return chromeBin
-	}
-	return "chromium"
-}
+// // RenderPDF 使用无头 Chrome 将 HTML 渲染为 PDF（chromedp）。
+// // Chrome 未安装时返回可读错误。
+// func RenderPDF(ctx context.Context, htmlContent []byte, outPath string, chromeBin string) error {
+// 	if _, err := exec.LookPath(chromeLookupPath(chromeBin)); err != nil {
+// 		return fmt.Errorf("PDF 导出需要服务器安装 Chromium/Chrome（未找到可执行文件）")
+// 	}
+// 	return renderPDFWithChromedp(ctx, htmlContent, outPath, chromeBin)
+// }
+//
+// func chromeLookupPath(chromeBin string) string {
+// 	if chromeBin != "" {
+// 		return chromeBin
+// 	}
+// 	return "chromium"
+// }

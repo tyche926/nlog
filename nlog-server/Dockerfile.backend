@@ -1,8 +1,8 @@
 # Dockerfile.backend —— nlog 后端多阶段构建
-# PDF 导出依赖无头浏览器，Runtime 阶段内置 chromium。
+# PDF 导出功能已注释停用（镜像瘦身），Runtime 阶段不再内置 chromium。
 
 # =================== Stage 1: Build ===================
-FROM golang:1.24-alpine AS builder
+FROM golang:1.26-alpine AS builder
 
 RUN apk add --no-cache git ca-certificates tzdata
 
@@ -26,10 +26,9 @@ RUN CGO_ENABLED=0 GOOS=linux \
 # =================== Stage 2: Runtime ===================
 FROM alpine:3.20
 
-# chromium：PDF 导出依赖（chromedp）。Alpine 中可执行文件为 /usr/bin/chromium-browser
-RUN apk add --no-cache ca-certificates tzdata curl chromium
+# chromium 已移除：PDF 导出功能注释停用后不再需要（原该层约 650MB）
+RUN apk add --no-cache ca-certificates tzdata curl
 ENV TZ=Asia/Shanghai
-ENV CHROME_BIN=/usr/bin/chromium-browser
 
 WORKDIR /app
 COPY --from=builder /server .

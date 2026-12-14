@@ -1,3 +1,8 @@
+//go:build ignore
+
+// PDF 导出功能已注释停用（为裁剪镜像中的 Chromium 依赖，减小镜像体积约 650MB）。
+// 如需恢复：删除下方 build tag、恢复 export.go 中 RenderPDF、
+// 恢复 export_controller.go 中 case "pdf" 分支，并在 Dockerfile.backend 中重新安装 chromium。
 package export
 
 import (

@@ -66,7 +66,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       EXPORT_DIR: /data/exports
-      CHROME_BIN: /usr/bin/chromium-browser
+      # CHROME_BIN: /usr/bin/chromium-browser  # PDF 导出已停用（镜像已裁剪 chromium）
     ports:
       - "8080:8080"
     volumes:

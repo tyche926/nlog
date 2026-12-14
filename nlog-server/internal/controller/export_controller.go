@@ -3,7 +3,6 @@ package controller
 import (
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -31,7 +30,7 @@ func NewExportController(cfg *config.Config, noteSvc *service.NoteService, expor
 	return &ExportController{cfg: cfg, noteSvc: noteSvc, exportSvc: exportSvc}
 }
 
-// Single 单篇导出：GET /notes/:id/export?format=md|html|pdf
+// Single 单篇导出：GET /notes/:id/export?format=md|html（pdf 已注释停用）
 func (ctl *ExportController) Single(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
@@ -39,8 +38,8 @@ func (ctl *ExportController) Single(c *gin.Context) {
 		return
 	}
 	format := c.Query("format")
-	if format != "md" && format != "html" && format != "pdf" {
-		respond.Fail(c, errcode.BadRequest("不支持的导出格式，仅支持 md/html/pdf"))
+	if format != "md" && format != "html" { // PDF 导出已注释停用（裁剪镜像 Chromium 依赖）
+		respond.Fail(c, errcode.BadRequest("不支持的导出格式，仅支持 md/html"))
 		return
 	}
 	// 复用详情服务（含 404/403 语义与缓存）
@@ -58,20 +57,21 @@ func (ctl *ExportController) Single(c *gin.Context) {
 		serveFile(c, []byte(d.Content), "text/markdown; charset=utf-8", base+".md")
 	case "html":
 		serveFile(c, export.BuildHTML(d.Title, d.ContentHTML, time.Now()), "text/html; charset=utf-8", base+".html")
-	case "pdf":
-		out := filepath.Join(ctl.cfg.ExportDir, "tmp_"+base+".pdf")
-		defer os.Remove(out)
-		if err := export.RenderPDF(c.Request.Context(),
-			export.BuildHTML(d.Title, d.ContentHTML, time.Now()), out, ctl.cfg.ChromeBin); err != nil {
-			respond.Fail(c, errcode.BadRequest("%s", err.Error()))
-			return
-		}
-		data, rerr := os.ReadFile(out)
-		if rerr != nil {
-			respond.Fail(c, errcode.Internal("读取PDF失败: %v", rerr))
-			return
-		}
-		serveFile(c, data, "application/pdf", base+".pdf")
+	// // PDF 导出已注释停用（裁剪镜像 Chromium 依赖），恢复方式见 internal/pkg/export/pdf.go 顶部说明
+	// case "pdf":
+	// 	out := filepath.Join(ctl.cfg.ExportDir, "tmp_"+base+".pdf")
+	// 	defer os.Remove(out)
+	// 	if err := export.RenderPDF(c.Request.Context(),
+	// 		export.BuildHTML(d.Title, d.ContentHTML, time.Now()), out, ctl.cfg.ChromeBin); err != nil {
+	// 		respond.Fail(c, errcode.BadRequest("%s", err.Error()))
+	// 		return
+	// 	}
+	// 	data, rerr := os.ReadFile(out)
+	// 	if rerr != nil {
+	// 		respond.Fail(c, errcode.Internal("读取PDF失败: %v", rerr))
+	// 		return
+	// 	}
+	// 	serveFile(c, data, "application/pdf", base+".pdf")
 	}
 }
 

@@ -9,7 +9,7 @@ WEB_DIR      := nlog-web
 
 # 版本号分别取自后端代码常量与前端 package.json（单一事实源）
 BACKEND_VERSION := $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' $(BACKEND_DIR)/internal/pkg/version/version.go)
-WEB_VERSION     := $(shell node -p "require('./$(WEB_DIR)/package.json').version")
+WEB_VERSION     := $(shell sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' $(WEB_DIR)/package.json | head -1)
 
 .PHONY: help version build-images push-images up down restart logs health clean
 
@@ -21,7 +21,7 @@ version: ## 显示前后端代码版本
 	@echo "web:     v$(WEB_VERSION)"
 
 build-images: ## 构建前后端镜像，tag = 代码版本（并同时打 latest）
-	docker build -t nlog-backend:$(BACKEND_VERSION) -t nlog-backend:latest $(BACKEND_DIR)
+	docker build -f $(BACKEND_DIR)/Dockerfile.backend -t nlog-backend:$(BACKEND_VERSION) -t nlog-backend:latest $(BACKEND_DIR)
 	docker build -t nlog-web:$(WEB_VERSION) -t nlog-web:latest $(WEB_DIR)
 	@echo "镜像构建完成：nlog-backend:$(BACKEND_VERSION) / nlog-web:$(WEB_VERSION)"
 

@@ -1,0 +1,4 @@
+# 保证跨平台一致性：shell 脚本与 Makefile 必须保持 LF
+*.sh text eol=lf
+Makefile text eol=lf
+*.template text eol=lf

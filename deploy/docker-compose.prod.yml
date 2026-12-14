@@ -1,0 +1,116 @@
+# docker-compose.prod.yml —— nlog 整栈部署（Ubuntu 服务器）
+# 包含：MySQL + Redis + Backend（镜像）+ Web 前端（Nginx 镜像，80 端口对外）
+# 用法：在仓库根目录 deploy/ 下执行 ../deploy 中的 quick-start.sh，或
+#   cp .env.example .env && docker compose -f docker-compose.prod.yml up -d
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: nlog-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-Root@123456}
+      MYSQL_DATABASE: nlog
+      MYSQL_USER: nlog_user
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-Nlog@2026}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 首次启动自动执行建表脚本
+      - ../nlog-server/migrations:/docker-entrypoint-initdb.d:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+      - --ngram_token_size=2
+    networks:
+      - nlog-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: nlog-redis
+    restart: always
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-Redis@2026}
+    volumes:
+      - redis_data:/data
+    networks:
+      - nlog-network
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-Redis@2026}
+
+  backend:
+    image: ${BACKEND_IMAGE:-nlog-backend:latest}
+    container_name: nlog-backend
+    restart: always
+    environment:
+      APP_PORT: 8080
+      APP_ENV: production
+      LOG_LEVEL: info
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: nlog_user
+      DB_PASSWORD: ${MYSQL_PASSWORD:-Nlog@2026}
+      DB_NAME: nlog
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-Redis@2026}
+      # 生产环境必须修改 JWT_SECRET（见 .env.example）
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      JWT_ACCESS_EXPIRE: 15m
+      JWT_REFRESH_EXPIRE: 168h
+      # 前端经 Nginx 反代访问，无需 CORS；如直连后端域名需在此追加
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+      EXPORT_DIR: /data/exports
+      EXPORT_SYNC_THRESHOLD: 50
+      EXPORT_MAX_COUNT: 5000
+      EXPORT_EXPIRE_HOURS: 24
+      CHROME_BIN: /usr/bin/chromium-browser
+      TZ: Asia/Shanghai
+    ports:
+      # 仅调试时对外暴露；纯反代场景可注释掉，前端 Nginx 已代理 /api
+      - "8080:8080"
+    volumes:
+      - export_data:/data/exports
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - nlog-network
+
+  web:
+    image: ${WEB_IMAGE:-nlog-web:latest}
+    container_name: nlog-web
+    restart: always
+    environment:
+      BACKEND_UPSTREAM: http://backend:8080
+      TZ: Asia/Shanghai
+    ports:
+      - "${WEB_PORT:-80}:80"
+    depends_on:
+      - backend
+    networks:
+      - nlog-network
+
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+  export_data:
+    driver: local
+
+networks:
+  nlog-network:
+    driver: bridge

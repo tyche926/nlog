@@ -90,6 +90,11 @@ export default function Login() {
             </Typography.Text>
           </div>
         </Form>
+        <div style={{ textAlign: 'center', marginTop: 16 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            NLog v{__APP_VERSION__}
+          </Typography.Text>
+        </div>
       </Card>
     </div>
   )

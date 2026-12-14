@@ -12,7 +12,16 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /server ./cmd/server
+
+# 版本信息构建期注入（VERSION 常量本身在代码 internal/pkg/version/version.go 中，
+# 此处仅注入 GitCommit / BuildTime，保证编译版本 = 代码版本）
+ARG GIT_COMMIT=unknown
+ARG BUILD_TIME=unknown
+RUN CGO_ENABLED=0 GOOS=linux \
+    go build -ldflags="-s -w \
+      -X 'github.com/tyche926/nlog/internal/pkg/version.GitCommit=${GIT_COMMIT}' \
+      -X 'github.com/tyche926/nlog/internal/pkg/version.BuildTime=${BUILD_TIME}'" \
+    -o /server ./cmd/server
 
 # =================== Stage 2: Runtime ===================
 FROM alpine:3.20

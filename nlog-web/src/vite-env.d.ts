@@ -7,3 +7,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+
+/** 构建期由 vite.config.ts define 注入的应用版本号 */
+declare const __APP_VERSION__: string

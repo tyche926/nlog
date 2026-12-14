@@ -12,6 +12,7 @@ import (
 	"github.com/tyche926/nlog/internal/config"
 	"github.com/tyche926/nlog/internal/controller"
 	"github.com/tyche926/nlog/internal/middleware"
+	"github.com/tyche926/nlog/internal/pkg/version"
 	"github.com/tyche926/nlog/internal/repository"
 	"github.com/tyche926/nlog/internal/service"
 )
@@ -50,13 +51,21 @@ func New(cfg *config.Config, db *gorm.DB, rdb *redis.Client) *gin.Engine {
 	api := r.Group("/api/v1")
 	api.Use(middleware.RateLimit(rdb, 100))
 
-	// 健康检查（供容器 HEALTHCHECK）
+	// 健康检查（供容器 HEALTHCHECK），返回代码版本信息
 	api.GET("/health", func(c *gin.Context) {
 		if err := db.Exec("SELECT 1").Error; err != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"code": 503, "msg": "数据库不可用"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "ok"})
+		c.JSON(http.StatusOK, gin.H{
+			"code": 0,
+			"msg":  "ok",
+			"data": gin.H{
+				"version":    version.Version,
+				"git_commit": version.GitCommit,
+				"build_time": version.BuildTime,
+			},
+		})
 	})
 
 	// ---- 认证（未登录，登录/注册单独收紧限流 20次/分钟） ----

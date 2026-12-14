@@ -55,6 +55,7 @@ export default function AppLayout() {
           onClick={() => navigate('/notes')}
         >
           NLog 笔记
+          <span style={{ fontSize: 12, fontWeight: 400, color: '#bbb', marginLeft: 6 }}>v{__APP_VERSION__}</span>
         </div>
         <Menu
           mode="horizontal"

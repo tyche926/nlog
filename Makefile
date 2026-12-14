@@ -7,15 +7,23 @@ ENV_FILE     := deploy/.env
 BACKEND_DIR  := nlog-server
 WEB_DIR      := nlog-web
 
-.PHONY: help build-images push-images up down restart logs health clean
+# 版本号分别取自后端代码常量与前端 package.json（单一事实源）
+BACKEND_VERSION := $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' $(BACKEND_DIR)/internal/pkg/version/version.go)
+WEB_VERSION     := $(shell node -p "require('./$(WEB_DIR)/package.json').version")
+
+.PHONY: help version build-images push-images up down restart logs health clean
 
 help: ## 显示帮助
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-build-images: ## 构建前后端 Docker 镜像（nlog-backend / nlog-web）
-	docker build -t nlog-backend:latest $(BACKEND_DIR)
-	docker build -t nlog-web:latest $(WEB_DIR)
-	@echo "镜像构建完成：nlog-backend:latest / nlog-web:latest"
+version: ## 显示前后端代码版本
+	@echo "backend: v$(BACKEND_VERSION)"
+	@echo "web:     v$(WEB_VERSION)"
+
+build-images: ## 构建前后端镜像，tag = 代码版本（并同时打 latest）
+	docker build -t nlog-backend:$(BACKEND_VERSION) -t nlog-backend:latest $(BACKEND_DIR)
+	docker build -t nlog-web:$(WEB_VERSION) -t nlog-web:latest $(WEB_DIR)
+	@echo "镜像构建完成：nlog-backend:$(BACKEND_VERSION) / nlog-web:$(WEB_VERSION)"
 
 push-images: ## 推送镜像（需先 docker login，并在 deploy/.env 配置仓库地址）
 	docker push $$(grep -E '^BACKEND_IMAGE=' $(ENV_FILE) | cut -d= -f2)

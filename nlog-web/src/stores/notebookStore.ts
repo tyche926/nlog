@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { apiGet } from '@/api/client'
+import { getNotebookTree } from '@/api/notebook'
 import type { NotebookNode } from '@/types/api'
 
 interface NotebookState {
@@ -24,7 +24,7 @@ export const useNotebookStore = create<NotebookState>((set) => ({
   loadTree: async () => {
     set({ loading: true })
     try {
-      const data = await apiGet<NotebookNode[]>('/notebooks')
+      const data = await getNotebookTree()
       set({ tree: data || [] })
     } finally {
       set({ loading: false })

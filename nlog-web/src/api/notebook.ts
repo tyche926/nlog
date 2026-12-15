@@ -1,7 +1,11 @@
 import { apiDelete, apiGet, apiPost, apiPut } from './client'
 import type { NotebookNode } from '@/types/api'
 
-export const getNotebookTree = () => apiGet<NotebookNode[]>('/notebooks')
+// 后端返回 { tree: NotebookNode[] }，此处解包并对空值兜底为数组
+export const getNotebookTree = async (): Promise<NotebookNode[]> => {
+  const res = await apiGet<{ tree: NotebookNode[] }>('/notebooks')
+  return res?.tree ?? []
+}
 
 export const createNotebook = (payload: { name: string; parent_id?: number | null }) =>
   apiPost<NotebookNode>('/notebooks', payload)

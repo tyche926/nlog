@@ -109,3 +109,10 @@ type CreateExportTaskReq struct {
 	NotebookID      uint64  `json:"notebook_id"`
 	IncludeChildren bool    `json:"include_children"`
 }
+
+// ---- API Token（MCP 鉴权）----
+
+type CreateTokenReq struct {
+	Name          string `json:"name" binding:"required,max=64"`
+	ExpiresInDays int    `json:"expires_in_days" binding:"required,min=1,max=30"`
+}

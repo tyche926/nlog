@@ -6,6 +6,9 @@ FROM golang:1.26-alpine AS builder
 
 RUN apk add --no-cache git ca-certificates tzdata
 
+# 国内网络环境下 proxy.golang.org 不可达，使用 goproxy.cn
+ENV GOPROXY=https://goproxy.cn,direct
+
 WORKDIR /app
 
 COPY go.mod go.sum ./

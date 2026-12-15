@@ -89,6 +89,34 @@ export interface TrashRestoreItem {
   id: number
 }
 
+/* ---------- API 令牌 ---------- */
+export interface ApiToken {
+  id: number
+  user_id: number
+  name: string
+  expires_at: string
+  last_used_at: string | null
+  created_at: string
+}
+
+export interface ApiTokenListData {
+  list: ApiToken[]
+}
+
+export interface ApiTokenCreated {
+  id: number
+  name: string
+  /** 明文令牌，仅创建时返回一次 */
+  token: string
+  expires_at: string
+  created_at: string
+}
+
+export interface CreateTokenPayload {
+  name: string
+  expires_in_days: number
+}
+
 /* ---------- 导出任务 ---------- */
 export interface ExportTask {
   task_no: string

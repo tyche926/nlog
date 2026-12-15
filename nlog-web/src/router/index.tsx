@@ -9,6 +9,7 @@ const NoteList = lazy(() => import('@/pages/NoteList'))
 const NoteEditor = lazy(() => import('@/pages/NoteEditor'))
 const NoteDetail = lazy(() => import('@/pages/NoteDetail'))
 const Trash = lazy(() => import('@/pages/Trash'))
+const Settings = lazy(() => import('@/pages/Settings'))
 const KnowledgePlaceholder = lazy(() => import('@/pages/KnowledgePlaceholder'))
 const NotFound = lazy(() => import('@/pages/NotFound'))
 
@@ -71,6 +72,14 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoading />}>
             <Trash />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'settings',
+        element: (
+          <Suspense fallback={<PageLoading />}>
+            <Settings />
           </Suspense>
         ),
       },

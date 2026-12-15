@@ -11,6 +11,7 @@ import (
 
 	"github.com/tyche926/nlog/internal/config"
 	"github.com/tyche926/nlog/internal/controller"
+	"github.com/tyche926/nlog/internal/mcp"
 	"github.com/tyche926/nlog/internal/middleware"
 	"github.com/tyche926/nlog/internal/pkg/version"
 	"github.com/tyche926/nlog/internal/repository"
@@ -40,6 +41,7 @@ func New(cfg *config.Config, db *gorm.DB, rdb *redis.Client) *gin.Engine {
 	noteSvc := service.NewNoteService(rdb, noteRepo, nbRepo)
 	trashSvc := service.NewTrashService(trashRepo, noteRepo, nbRepo)
 	exportSvc := service.NewExportService(cfg, noteRepo, nbRepo, exportRepo)
+	tokenSvc := service.NewTokenService(db)
 
 	authCtl := controller.NewAuthController(authSvc)
 	nbCtl := controller.NewNotebookController(nbSvc)
@@ -47,6 +49,7 @@ func New(cfg *config.Config, db *gorm.DB, rdb *redis.Client) *gin.Engine {
 	trashCtl := controller.NewTrashController(trashSvc)
 	exportCtl := controller.NewExportController(cfg, noteSvc, exportSvc)
 	kbCtl := controller.NewKnowledgeController()
+	tokenCtl := controller.NewTokenController(tokenSvc)
 
 	api := r.Group("/api/v1")
 	api.Use(middleware.RateLimit(rdb, 100))
@@ -98,6 +101,11 @@ func New(cfg *config.Config, db *gorm.DB, rdb *redis.Client) *gin.Engine {
 		authed.DELETE("/notes/:id", noteCtl.Trash)
 		authed.GET("/notes/:id/export", exportCtl.Single)
 
+		// API Token 管理（供 MCP 鉴权，明文仅创建时返回一次）
+		authed.POST("/tokens", tokenCtl.Create)
+		authed.GET("/tokens", tokenCtl.List)
+		authed.DELETE("/tokens/:id", tokenCtl.Delete)
+
 		authed.GET("/trash", trashCtl.List)
 		authed.POST("/trash/restore", trashCtl.Restore)
 		authed.DELETE("/trash/items", trashCtl.DeleteForever)
@@ -116,6 +124,11 @@ func New(cfg *config.Config, db *gorm.DB, rdb *redis.Client) *gin.Engine {
 		authed.GET("/knowledge/tasks/:task_id", kbCtl.TaskStatus)
 		authed.POST("/knowledge/notes/:id/reindex", kbCtl.Reindex)
 	}
+
+	// ---- 内嵌 MCP Server（Streamable HTTP，API Token 鉴权）----
+	// 支持 JSON-RPC 的 POST / SSE 的 GET / 会话关闭的 DELETE。
+	mcpHandler := mcp.NewStreamableHTTPHandler(noteSvc, nbSvc)
+	r.Any("/mcp", middleware.APITokenAuth(tokenSvc), gin.WrapH(mcpHandler))
 
 	return r
 }

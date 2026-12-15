@@ -98,6 +98,20 @@ type ExportTask struct {
 
 func (ExportTask) TableName() string { return "export_tasks" }
 
+// ApiToken 用户级 API Token（MCP 鉴权用）。
+// 明文仅创建时返回一次，库中只存 sha256 hex，接口响应不回显（json:"-"）。
+type ApiToken struct {
+	ID         uint64     `gorm:"primaryKey" json:"id"`
+	UserID     uint64     `gorm:"not null;index:idx_api_tokens_user" json:"user_id"`
+	Name       string     `gorm:"size:64;not null" json:"name"`
+	TokenHash  string     `gorm:"size:64;not null;uniqueIndex" json:"-"`
+	ExpiresAt  time.Time  `gorm:"not null" json:"expires_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+func (ApiToken) TableName() string { return "api_tokens" }
+
 // NoteChunk 知识库分块模型，v0.1 仅保留表结构定义（向量索引功能后续版本接入）。
 type NoteChunk struct {
 	ID         uint64    `gorm:"primaryKey" json:"id"`

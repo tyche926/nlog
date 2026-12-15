@@ -2,6 +2,7 @@ import { Layout, Menu, Dropdown, Avatar, Space } from 'antd'
 import {
   DeleteOutlined,
   FileTextOutlined,
+  KeyOutlined,
   LogoutOutlined,
   RobotOutlined,
   UserOutlined,
@@ -35,6 +36,7 @@ export default function AppLayout() {
   const userItems = [
     { key: 'nickname', label: userInfo?.nickname || '用户', disabled: true },
     { type: 'divider' as const },
+    { key: 'tokens', icon: <KeyOutlined />, label: 'API 令牌' },
     { key: 'logout', icon: <LogoutOutlined />, label: '退出登录' },
   ]
 
@@ -74,7 +76,15 @@ export default function AppLayout() {
             { key: '/trash', icon: <DeleteOutlined />, label: '回收站' },
           ]}
         />
-        <Dropdown menu={{ items: userItems, onClick: ({ key }) => key === 'logout' && handleLogout() }}>
+        <Dropdown
+          menu={{
+            items: userItems,
+            onClick: ({ key }) => {
+              if (key === 'tokens') navigate('/settings')
+              else if (key === 'logout') handleLogout()
+            },
+          }}
+        >
           <Space style={{ cursor: 'pointer' }}>
             <Avatar size="small" icon={<UserOutlined />} />
             <span>{userInfo?.nickname || '用户'}</span>

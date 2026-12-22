@@ -39,7 +39,7 @@ func New(cfg *config.Config, db *gorm.DB, rdb *redis.Client) *gin.Engine {
 	authSvc := service.NewAuthService(cfg, rdb, userRepo)
 	nbSvc := service.NewNotebookService(rdb, nbRepo)
 	noteSvc := service.NewNoteService(rdb, noteRepo, nbRepo)
-	trashSvc := service.NewTrashService(trashRepo, noteRepo, nbRepo)
+	trashSvc := service.NewTrashService(rdb, trashRepo, noteRepo, nbRepo)
 	exportSvc := service.NewExportService(cfg, noteRepo, nbRepo, exportRepo)
 	tokenSvc := service.NewTokenService(db)
 

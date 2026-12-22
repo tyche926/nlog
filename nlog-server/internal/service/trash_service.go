@@ -3,7 +3,10 @@ package service
 import (
 	"context"
 	"sort"
+	"strconv"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"github.com/tyche926/nlog/internal/dto"
 	"github.com/tyche926/nlog/internal/pkg/errcode"
@@ -16,10 +19,18 @@ type TrashService struct {
 	trashRepo  *repository.TrashRepo
 	noteRepo   *repository.NoteRepo
 	notebkRepo *repository.NotebookRepo
+	rdb        *redis.Client
 }
 
-func NewTrashService(trashRepo *repository.TrashRepo, noteRepo *repository.NoteRepo, nbRepo *repository.NotebookRepo) *TrashService {
-	return &TrashService{trashRepo: trashRepo, noteRepo: noteRepo, notebkRepo: nbRepo}
+func NewTrashService(rdb *redis.Client, trashRepo *repository.TrashRepo, noteRepo *repository.NoteRepo, nbRepo *repository.NotebookRepo) *TrashService {
+	return &TrashService{trashRepo: trashRepo, noteRepo: noteRepo, notebkRepo: nbRepo, rdb: rdb}
+}
+
+// invalidateNotebookTree 恢复操作会改变目录结构与 note_count，需失效目录树缓存。
+func (s *TrashService) invalidateNotebookTree(ctx context.Context, userID uint64) {
+	if s.rdb != nil {
+		s.rdb.Del(ctx, notebookTreeCachePrefix+strconv.FormatUint(userID, 10))
+	}
 }
 
 // TrashListItem 回收站条目（笔记+目录合并）。
@@ -111,6 +122,9 @@ func (s *TrashService) Restore(ctx context.Context, userID uint64, items []dto.T
 			continue
 		}
 		restored++
+	}
+	if restored > 0 {
+		s.invalidateNotebookTree(ctx, userID)
 	}
 	return
 }

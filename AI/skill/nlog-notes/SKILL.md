@@ -28,7 +28,7 @@ nlog 是云端 Markdown 笔记服务，通过内嵌 MCP Server（Streamable HTTP
 | Server 标识 | `nlog` / `1.0.0` |
 | 数据隔离 | 每个令牌绑定其创建者账号，只能读写该账号的笔记 |
 
-自建实例替换 `host:port` 即可（如本地 compose 部署为 `http://localhost:8080/mcp`）。MCP 端点支持 POST（JSON-RPC）、GET（SSE 流）、DELETE（关闭会话）。
+自建实例替换 `host:port` 即可（如本地 compose 部署为 `http://localhost:8080/mcp`）。实测要点：端点走 POST（JSON-RPC，**响应为纯 JSON，不是 SSE**）与 DELETE（返回 200，但实测并不会使会话失效）。
 
 ---
 
@@ -88,22 +88,24 @@ curl -X POST http://47.100.222.243:8080/api/v1/tokens \
 
 ### 3. 裸 HTTP 接入（无 MCP 客户端时）
 
-必须两次请求：先 `initialize` 取 `Mcp-Session-Id`，后续请求都带该头；响应为 SSE，取 `data:` 行解析 JSON。
+流程：先 `initialize` 取 `Mcp-Session-Id` 并复用。**实测行为（2025-12 真实服务验证）**：
+
+- 响应是**纯 JSON**（`Content-Type: application/json`）——三种 Accept 组合（`application/json, text/event-stream` / `text/event-stream` / 不带）实测均返回 JSON，**没有任何 `data:` 行，不要按 SSE 解析**
+- SID 为形式校验：缺失时报 400 纯文本 `Missing session ID`（非 JSON）；带伪造 SID 也能正常返回；每次 `initialize` 生成新 SID，复用同一个即可
 
 ```bash
 TOKEN="nlog_xxx"; URL="http://47.100.222.243:8080/mcp"
 H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"
-   -H "Accept: application/json, text/event-stream")
+   -H "Accept: application/json")
 SID=$(curl -s -D - -o /dev/null -X POST $URL "${H[@]}" \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"agent","version":"1.0"}}}' \
   | grep -i mcp-session-id | tr -d '\r' | awk '{print $2}')
 curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
   -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' > /dev/null
-# 工具调用（带 SSE 校验：防止非 SSE 响应被静默吞掉、多事件时只取首条）
-OUT=$(curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_note","arguments":{"title":"示例","content_md":"# 内容"}}}')
-echo "$OUT" | grep -q '^data:' || { echo "非 SSE 响应：$OUT"; exit 1; }
-echo "$OUT" | grep '^data:' | sed 's/^data://' | head -1
+# 工具调用：响应是纯 JSON，直接解析（不要 grep '^data:'，服务端不走 SSE）
+curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_notebooks","arguments":{}}}' \
+  | python3 -c "import sys,json;r=json.load(sys.stdin);print(json.dumps(json.loads(r['result']['content'][0]['text']),ensure_ascii=False,indent=2))"
 ```
 
 ---
@@ -142,6 +144,12 @@ echo "$OUT" | grep '^data:' | sed 's/^data://' | head -1
 
 需要上述操作时，请引导用户到 Web 前端完成。
 
+### 实测行为与已知缺陷（2025-12 真实服务验证）
+
+- 未知工具 → 顶层 JSON-RPC error `-32602`（不是 `isError`）；未知方法 → `-32601`。排查时先看顶层 `error` 字段
+- 客户端传非法 `protocolVersion` 时服务端自动协商（实测降级为 2025-11-25），不报错
+- ⚠️ **已知缺陷：新建目录的 `note_count` 恒为 0**（往里写笔记后也不更新，老目录计数正常）。不要依赖该字段判断"哪个目录有内容"，用 `list_notes?notebook_id=` 实查
+
 ---
 
 ## 三、工作流
@@ -178,11 +186,13 @@ echo "$OUT" | grep '^data:' | sed 's/^data://' | head -1
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | HTTP 401，body `{code,msg,request_id}` | 令牌缺失/过期/被删 | 让用户到前端重新生成令牌并更新配置 |
+| 400 纯文本 `Missing session ID` | 请求未带 `Mcp-Session-Id` | 先 `initialize` 取 SID，后续请求都带上 |
+| 顶层 `error.code` = -32602 / -32601 | 工具名不存在 / 方法名不存在 | 核对工具名与 JSON-RPC method 拼写 |
 | 工具结果 `isError: true`，`content[0].text` 为中文消息 | 参数或业务错误 | 按消息修正：`title 不能为空`、`标题不能超过200个字符`、`正文超过 64KB 上限`、`目标目录不存在`、`笔记不存在` |
-| 响应为空 / 会话失效 | `Mcp-Session-Id` 过期 | 重新 `initialize` 取新会话 ID |
+| 脚本输出为空、无报错 | 用了 SSE 解析逻辑（`grep '^data:'`），而真实响应是纯 JSON 被过滤光 | 删除 `data:` 解析直接解析 JSON；排查时先 `curl -s -D -` 打印原始响应 |
 | 连接被拒 / 超时 | 地址端口错或网络不通 | 核对 URL（默认 8080）与安全组放行 |
 | 搜索结果为空 | 只搜标题 | 改关键词，或按上文"标题搜不到时"降级为列表遍历 |
-| 脚本输出为空、无报错 | 响应非 SSE，`grep '^data:'` 无匹配 | 先打印原始响应确认格式，再按上文裸 HTTP 示例加 SSE 校验 |
+| 新建目录 `note_count` 一直为 0 | 服务端计数缺陷（见「实测行为与已知缺陷」） | 用 `list_notes?notebook_id=` 实查，不依赖该字段 |
 
 成功与失败结果都在 `result.content[0].text`：成功是业务 JSON，失败是错误文案；`isError` 字段区分两者。
 

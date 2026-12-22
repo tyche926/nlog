@@ -148,6 +148,9 @@ func (s *NoteService) Create(ctx context.Context, userID uint64, title, content 
 	if err := s.noteRepo.Create(ctx, n); err != nil {
 		return nil, errcode.Internal("创建笔记失败: %v", err)
 	}
+	if notebookID > 0 {
+		s.invalidateNotebookTree(ctx, userID)
+	}
 	return n, nil
 }
 
@@ -185,6 +188,9 @@ func (s *NoteService) Update(ctx context.Context, userID, id uint64, title, cont
 		return nil, errcode.Conflict("笔记已被其他设备修改，请刷新后重试")
 	}
 	s.invalidateCache(ctx, id)
+	if old.NotebookID != notebookID {
+		s.invalidateNotebookTree(ctx, userID)
+	}
 	return s.noteRepo.GetByID(ctx, userID, id)
 }
 
@@ -206,6 +212,7 @@ func (s *NoteService) Move(ctx context.Context, userID, id, toNotebookID uint64)
 		return errcode.Internal("移动失败: %v", err)
 	}
 	s.invalidateCache(ctx, id)
+	s.invalidateNotebookTree(ctx, userID)
 	return nil
 }
 
@@ -222,6 +229,7 @@ func (s *NoteService) Trash(ctx context.Context, userID, id uint64) error {
 		return errcode.Internal("移入回收站失败: %v", err)
 	}
 	s.invalidateCache(ctx, id)
+	s.invalidateNotebookTree(ctx, userID)
 	return nil
 }
 
@@ -395,5 +403,13 @@ func firstNonEmpty(ss ...string) string {
 func (s *NoteService) invalidateCache(ctx context.Context, noteID uint64) {
 	if s.rdb != nil {
 		s.rdb.Del(ctx, noteDetailCachePrefix+uint64ToString(noteID))
+	}
+}
+
+// invalidateNotebookTree 笔记增删/移动会改变目录的 note_count 冗余计数，
+// 目录树缓存（notebook_tree:{uid}，30min）必须一并失效，否则 list_notebooks 返回旧计数。
+func (s *NoteService) invalidateNotebookTree(ctx context.Context, userID uint64) {
+	if s.rdb != nil {
+		s.rdb.Del(ctx, notebookTreeCachePrefix+strconv.FormatUint(userID, 10))
 	}
 }

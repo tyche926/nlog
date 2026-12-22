@@ -43,11 +43,18 @@ nlog 是云端 Markdown 笔记服务，通过内嵌 MCP Server（Streamable HTTP
 3. 明文 `nlog_xxx`（69 字符）**仅创建时显示一次**，服务端只存 sha256，丢失只能作废重建
 4. 令牌可随时删除，删除后使用它的 agent **立即失权**
 
-若用户只有账号密码，可代其走 HTTP（`POST /api/v1/auth/login` 取 JWT，再 `POST /api/v1/tokens`）：
+若用户只有账号密码，可代其走 HTTP：先 `POST /api/v1/auth/login` 取 JWT，再 `POST /api/v1/tokens` 创建令牌。
 ```bash
+# 1) 登录取 JWT —— 字段是 email + password，不是 username
+curl -X POST http://47.100.222.243:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<账号邮箱>","password":"<密码>"}'
+#    响应取 JWT：优先 data.token.access_token，若为扁平结构则取 data.access_token
+
+# 2) 用 JWT 创建 API 令牌
 curl -X POST http://47.100.222.243:8080/api/v1/tokens \
-  -H "Authorization: Bearer <access_token>" -H "Content-Type: application/json" \
-  -d '{"name":"my-agent","expires_in_days":30}'      # 响应 data.token 即明文
+  -H "Authorization: Bearer <JWT>" -H "Content-Type: application/json" \
+  -d '{"name":"my-agent","expires_in_days":30}'      # 响应 data.token 即明文 nlog_xxx
 ```
 
 ### 2. 客户端接入（有 MCP 客户端时优先）
@@ -72,9 +79,12 @@ curl -X POST http://47.100.222.243:8080/api/v1/tokens \
 | Trae | 项目 `.trae/mcp.json` 或客户端的 MCP 设置面板，粘贴上面的 JSON |
 | Cursor | `~/.cursor/mcp.json`，粘贴上面的 JSON |
 | Claude Code | `claude mcp add --transport http nlog http://47.100.222.243:8080/mcp --header "Authorization: Bearer nlog_xxx"` |
+| WorkBuddy | `~/.workbuddy/mcp.json` 的 mcpServers 粘贴上面的 JSON，然后在连接器管理页顶部自定义连接器里点"信任" |
 | 其他 | 凡支持 MCP Streamable HTTP + 自定义 Header 的客户端均可 |
 
 **接入自检**：连上后先调 `list_notebooks`（无参数）——返回 `{"tree":[...]}` 即成功；若报 401 说明令牌错/过期/被删。
+
+**未配置不报错**：本环境 mcp.json 默认是 `{"mcpServers":{}}`，没配过就是空的——agent 发现没有任何 nlog 工具时，应先引导用户按上面步骤配置，而不是报"服务不可用"。
 
 ### 3. 裸 HTTP 接入（无 MCP 客户端时）
 
@@ -89,10 +99,11 @@ SID=$(curl -s -D - -o /dev/null -X POST $URL "${H[@]}" \
   | grep -i mcp-session-id | tr -d '\r' | awk '{print $2}')
 curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
   -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' > /dev/null
-# 工具调用
-curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_note","arguments":{"title":"示例","content_md":"# 内容"}}}' \
-  | grep '^data:' | sed 's/^data://'
+# 工具调用（带 SSE 校验：防止非 SSE 响应被静默吞掉、多事件时只取首条）
+OUT=$(curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_note","arguments":{"title":"示例","content_md":"# 内容"}}}')
+echo "$OUT" | grep -q '^data:' || { echo "非 SSE 响应：$OUT"; exit 1; }
+echo "$OUT" | grep '^data:' | sed 's/^data://' | head -1
 ```
 
 ---
@@ -171,6 +182,7 @@ curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
 | 响应为空 / 会话失效 | `Mcp-Session-Id` 过期 | 重新 `initialize` 取新会话 ID |
 | 连接被拒 / 超时 | 地址端口错或网络不通 | 核对 URL（默认 8080）与安全组放行 |
 | 搜索结果为空 | 只搜标题 | 改关键词，或按上文"标题搜不到时"降级为列表遍历 |
+| 脚本输出为空、无报错 | 响应非 SSE，`grep '^data:'` 无匹配 | 先打印原始响应确认格式，再按上文裸 HTTP 示例加 SSE 校验 |
 
 成功与失败结果都在 `result.content[0].text`：成功是业务 JSON，失败是错误文案；`isError` 字段区分两者。
 

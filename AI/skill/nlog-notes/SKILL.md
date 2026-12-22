@@ -25,7 +25,7 @@ nlog 是云端 Markdown 笔记服务，通过内嵌 MCP Server（Streamable HTTP
 | Web 前端（创建令牌） | http://47.100.222.243:8089 |
 | 协议 | MCP Streamable HTTP，`protocolVersion: 2025-03-26` |
 | 鉴权 | `Authorization: Bearer nlog_xxx`，或 `X-API-Token: nlog_xxx` |
-| Server 标识 | `nlog` / `1.0.0` |
+| Server 标识 | `nlog` / `1.1.0` |
 | 数据隔离 | 每个令牌绑定其创建者账号，只能读写该账号的笔记 |
 
 自建实例替换 `host:port` 即可（如本地 compose 部署为 `http://localhost:8080/mcp`）。实测要点：端点走 POST（JSON-RPC，**响应为纯 JSON，不是 SSE**）与 DELETE（返回 200，但实测并不会使会话失效）。
@@ -125,6 +125,7 @@ curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
 | `create_note` | 新建笔记 | `title`(必填)、`content_md`(可选)、`notebook_id`(可选) | `{id,title,notebook_id}` |
 | `update_note` | 改标题和/或正文 | `note_id`(必填)、`title`/`content_md` 至少一项 | `{id,title,version,updated_at}` |
 | `create_notebook` | 新建目录 | `name`(必填)、`parent_id`(可选) | `{id,name,parent_id}` |
+| `delete_notebook` | 删除目录（v1.1.0 新增，移入回收站） | `notebook_id`(必填) | `{deleted:true,notebook_id,moved_notes_count}` |
 
 ### 参数规则
 
@@ -136,11 +137,17 @@ curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
 
 ### 能力边界（当前不支持，不要尝试）
 
-- ❌ 删除笔记 / 目录、移动笔记到其他目录、重命名目录
-- ❌ 回收站（查看/恢复/彻底删除）
+- ❌ 删除笔记、移动笔记到其他目录、重命名目录
+- ❌ 回收站（查看/恢复/彻底删除）——`delete_notebook` 只是移入回收站，恢复需引导用户到 Web 前端
 - ❌ 导入导出（Markdown/HTML/PDF 导出）
 - ❌ 全文检索正文：`search_notes` 只匹配**标题**（SQL `title LIKE %kw%`），正文内容搜不到
 - ❌ 知识库向量检索接口（服务端返回 501）
+
+### delete_notebook 使用注意（v1.1.0）
+
+- 语义是**移入回收站**（30 天后自动清理），目录下笔记移动到"未分类"，笔记不会随目录恢复
+- 删除前建议先 `list_notes` + `notebook_id` 确认影响范围；存在多个候选目录或目录非空时，**先向用户确认再删**
+- 目录不存在时返回错误文案 `目录不存在`
 
 需要上述操作时，请引导用户到 Web 前端完成。
 

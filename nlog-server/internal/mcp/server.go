@@ -19,6 +19,7 @@ import (
 
 	"github.com/tyche926/nlog/internal/middleware"
 	"github.com/tyche926/nlog/internal/pkg/errcode"
+	"github.com/tyche926/nlog/internal/pkg/version"
 	"github.com/tyche926/nlog/internal/repository"
 	"github.com/tyche926/nlog/internal/service"
 )
@@ -38,8 +39,8 @@ type Server struct {
 // NewStreamableHTTPHandler 构建 /mcp 端点的 http.Handler（外层需套 APITokenAuth 中间件）。
 func NewStreamableHTTPHandler(noteSvc *service.NoteService, notebkSvc *service.NotebookService) http.Handler {
 	s := &Server{noteSvc: noteSvc, notebkSvc: notebkSvc}
-	srv := server.NewMCPServer("nlog", "1.0.0",
-		server.WithInstructions("nlog 笔记服务：可浏览目录与笔记列表、按关键词搜索、读取完整内容，以及新建/更新笔记和目录。"),
+	srv := server.NewMCPServer("nlog", version.Version,
+		server.WithInstructions("nlog 笔记服务：可浏览目录与笔记列表、按关键词搜索、读取完整内容，以及新建/更新笔记和目录、删除目录（移入回收站）。"),
 	)
 	s.register(srv)
 	return server.NewStreamableHTTPServer(srv)
@@ -88,6 +89,11 @@ func (s *Server) register(srv *server.MCPServer) {
 		mcpgo.WithString("name", mcpgo.Required(), mcpgo.Description("目录名称，不超过50字符")),
 		mcpgo.WithString("parent_id", mcpgo.Description("父目录ID，不传或0=根级目录")),
 	), s.createNotebook)
+
+	srv.AddTool(mcpgo.NewTool("delete_notebook",
+		mcpgo.WithDescription("删除目录（移入回收站，30 天后自动清理）。目录下的笔记将移动到\"未分类\"，返回移动的笔记数。恢复需到 Web 前端回收站操作，注意笔记不会随目录一起恢复"),
+		mcpgo.WithNumber("notebook_id", mcpgo.Required(), mcpgo.Description("要删除的目录ID")),
+	), s.deleteNotebook)
 }
 
 // ---- 工具处理函数 ----
@@ -271,6 +277,22 @@ func (s *Server) createNotebook(ctx context.Context, req mcpgo.CallToolRequest) 
 		return toolResultErr(err)
 	}
 	return toolResultJSON(map[string]any{"id": nb.ID, "name": nb.Name, "parent_id": nb.ParentID})
+}
+
+func (s *Server) deleteNotebook(ctx context.Context, req mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	uid, r := requireUser(ctx)
+	if r != nil {
+		return r, nil
+	}
+	notebookID := uint64(req.GetFloat("notebook_id", 0))
+	if notebookID == 0 {
+		return toolResultErr(errcode.BadRequest("notebook_id 不能为空"))
+	}
+	moved, err := s.notebkSvc.Trash(ctx, uid, notebookID)
+	if err != nil {
+		return toolResultErr(err)
+	}
+	return toolResultJSON(map[string]any{"deleted": true, "notebook_id": notebookID, "moved_notes_count": moved})
 }
 
 // ---- 辅助 ----

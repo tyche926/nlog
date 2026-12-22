@@ -11,8 +11,8 @@ nlog 云端笔记服务通过内嵌 MCP Server（Streamable HTTP）向 AI agent 
 | 健康检查 | `GET http://47.100.222.243:8080/api/v1/health` |
 | 协议 | MCP Streamable HTTP，`protocolVersion: 2025-03-26` |
 | 鉴权 | `Authorization: Bearer nlog_xxx`，或 `X-API-Token: nlog_xxx` |
-| Server 标识 | `nlog` / `1.0.0` |
-| 传输方法 | POST（JSON-RPC）、GET（SSE 流）、DELETE（关闭会话） |
+| Server 标识 | `nlog` / `1.1.0` |
+| 传输方法 | POST（JSON-RPC，响应为纯 JSON）、DELETE（实测返回 200，但不会使会话失效） |
 
 **URL 替换规则**：地址为 `http://<host>:<port>/mcp`。自建或本地部署时替换 `host:port` 即可，例如本地 docker compose 默认是 `http://localhost:8080/mcp`。
 
@@ -80,7 +80,7 @@ curl -s -X DELETE http://47.100.222.243:8080/api/v1/tokens/<id> -H "Authorizatio
 
 **安全提示**：令牌等同该账号的笔记读写权限，不得写入代码仓库或日志；当前链路为 HTTP 明文，跨公网传输敏感内容前需评估；有效期最长 30 天，到期失效，需定期轮换。
 
-## 五、工具参考（7 个）
+## 五、工具参考（8 个）
 
 结果统一为 JSON 字符串，放在 `result.content[0].text`，需解析后使用。
 
@@ -118,6 +118,11 @@ curl -s -X DELETE http://47.100.222.243:8080/api/v1/tokens/<id> -H "Authorizatio
 参数：`name`（必填，≤50 字符）、`parent_id`（可选，不传或 `0`=根级）
 返回：`{"id","name","parent_id"}`
 
+**delete_notebook** — 删除目录（v1.1.0 新增）：**软删除移入回收站**（30 天后自动清理），目录下的笔记移动到"未分类"。
+参数：`notebook_id`（必填，目录不存在返回 `目录不存在`）
+返回：`{"deleted":true,"notebook_id":N,"moved_notes_count":N}`
+注意：① 笔记不会随目录一起恢复（移入回收站时已脱离目录）；② 恢复/彻底删除需到 Web 前端回收站操作；③ 操作前建议先 `list_notes?notebook_id=` 确认影响范围，并在有多个候选目录时向用户确认。
+
 ### 参数规则
 
 - `notebook_id`：不传=全部/未指定；`0`=**未分类**；>0=指定目录
@@ -126,7 +131,7 @@ curl -s -X DELETE http://47.100.222.243:8080/api/v1/tokens/<id> -H "Authorizatio
 
 ### 能力边界（当前不支持）
 
-- ❌ 删除笔记 / 目录、移动笔记、重命名目录
+- ❌ 删除笔记（`delete_notebook` 已支持删除目录）、移动笔记、重命名目录
 - ❌ 回收站（查看 / 恢复 / 彻底删除）
 - ❌ 导入导出（Markdown / HTML / PDF）
 - ❌ 正文全文检索（`search_notes` 只匹配标题）
@@ -145,12 +150,12 @@ curl -s -X DELETE http://47.100.222.243:8080/api/v1/tokens/<id> -H "Authorizatio
 
 ## 六、裸 HTTP 调用（JSON-RPC）
 
-响应为 SSE 格式（`data:` 行 + JSON），必须携带握手返回的 `Mcp-Session-Id`。
+**实测（2025-12）：响应为纯 JSON（`Content-Type: application/json`），任何 Accept 组合都不返回 SSE，直接解析 JSON 即可，不要 `grep '^data:'`。** 需携带握手返回的 `Mcp-Session-Id`（形式校验：缺失报 400 纯文本 `Missing session ID`，服务端不校验其真实性）。
 
 ```bash
 TOKEN="nlog_xxx"; URL="http://47.100.222.243:8080/mcp"
 H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"
-   -H "Accept: application/json, text/event-stream")
+   -H "Accept: application/json")
 
 # 1. 握手，取会话 ID
 SID=$(curl -s -D - -o /dev/null -X POST $URL "${H[@]}" \
@@ -159,15 +164,15 @@ SID=$(curl -s -D - -o /dev/null -X POST $URL "${H[@]}" \
 curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
   -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' > /dev/null
 
-# 2. 列工具（可选，用于确认 7 个工具均可用）
+# 2. 列工具（可选，用于确认 8 个工具均可用）
 curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | grep '^data:' | sed 's/^data://'
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
 
-# 3. 调用工具（响应为 SSE：取 data: 行解析 JSON）
+# 3. 调用工具（响应为纯 JSON，直接解析）
 curl -s -X POST $URL "${H[@]}" -H "Mcp-Session-Id: $SID" \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_notes","arguments":{"keyword":"部署"}}}' | grep '^data:' | sed 's/^data://'
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_notes","arguments":{"keyword":"部署"}}}'
 
-# 4. 关闭会话（可选）
+# 4. 关闭会话（可选，实测返回 200 但不会使旧会话失效）
 curl -s -X DELETE $URL "${H[@]}" -H "Mcp-Session-Id: $SID"
 ```
 

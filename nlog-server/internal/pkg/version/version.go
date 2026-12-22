@@ -7,7 +7,7 @@
 package version
 
 // Version 当前服务版本号，发版时仅修改此处
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 // GitCommit / BuildTime 构建信息（由 ldflags 注入，见 Makefile / Dockerfile）
 var (

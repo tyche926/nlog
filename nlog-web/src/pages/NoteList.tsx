@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Button,
+  Drawer,
   Empty,
   Pagination,
   Select,
   Skeleton,
-  Space,
   Checkbox,
 } from 'antd'
 import {
   FileAddOutlined,
   ImportOutlined,
   ExportOutlined,
+  FolderOpenOutlined,
   PlusOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -72,6 +73,7 @@ export default function NoteList() {
   const [importTarget, setImportTarget] = useState<{ notebookId: number | null } | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportTask, setExportTask] = useState<ExportTask | null>(null)
+  const [treeDrawerOpen, setTreeDrawerOpen] = useState(false)
 
   useEffect(() => {
     loadTree()
@@ -202,44 +204,69 @@ export default function NoteList() {
 
   const allPageChecked = notes.length > 0 && notes.every((n) => checkedIds.includes(n.id))
 
+  const sidebarContent = (
+    <>
+      <div className="nl-side-body">
+        <NotebookTree
+          tree={tree}
+          loading={false}
+          selectedId={notebookId}
+          onSelect={(id) => {
+            selectNotebook(id)
+            setTreeDrawerOpen(false)
+          }}
+          onCreateChild={(parent) => setNotebookModal({ open: true, mode: 'create', parent, node: null })}
+          onRename={(node) => setNotebookModal({ open: true, mode: 'rename', parent: null, node })}
+          onImport={(node) => setImportTarget({ notebookId: node?.id ?? null })}
+          onDelete={handleDeleteNotebook}
+        />
+      </div>
+      <div className="nl-side-foot">
+        <Button
+          block
+          icon={<PlusOutlined />}
+          onClick={() => setNotebookModal({ open: true, mode: 'create', parent: currentNotebook, node: null })}
+        >
+          新建目录
+        </Button>
+      </div>
+    </>
+  )
+
   return (
-    <div style={{ display: 'flex', height: 'calc(100vh - 64px)', overflow: 'hidden' }}>
+    <div className="nl-notes">
       {/* 左侧目录树 */}
-      <aside
-        style={{
-          width: 240,
-          flexShrink: 0,
-          background: '#fff',
-          borderRight: '1px solid #f0f0f0',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        <div style={{ flex: 1, overflow: 'auto' }}>
-          <NotebookTree
-            tree={tree}
-            loading={false}
-            selectedId={notebookId}
-            onSelect={selectNotebook}
-            onCreateChild={(parent) => setNotebookModal({ open: true, mode: 'create', parent, node: null })}
-            onRename={(node) => setNotebookModal({ open: true, mode: 'rename', parent: null, node })}
-            onImport={(node) => setImportTarget({ notebookId: node?.id ?? null })}
-            onDelete={handleDeleteNotebook}
-          />
+      <aside className="nl-side">
+        <div className="nl-side-head">
+          <span className="nl-side-title">目录</span>
         </div>
-        <div style={{ padding: 12, borderTop: '1px solid #f0f0f0' }}>
-          <Button block icon={<PlusOutlined />} onClick={() => setNotebookModal({ open: true, mode: 'create', parent: currentNotebook, node: null })}>
-            新建目录
-          </Button>
-        </div>
+        {sidebarContent}
       </aside>
 
       {/* 右侧笔记列表 */}
-      <main style={{ flex: 1, overflow: 'auto', padding: '20px 24px' }}>
-        <div style={{ maxWidth: 860, margin: '0 auto' }}>
+      <main className="nl-main">
+        <div className="nl-main-inner">
+          <div className="nl-page-head">
+            <div>
+              <h1 className="nl-page-title">{currentNotebook ? currentNotebook.name : '全部笔记'}</h1>
+              <p className="nl-page-desc">
+                {keyword
+                  ? `搜索「${keyword}」· 共 ${pagination.total} 篇`
+                  : `共 ${pagination.total} 篇笔记`}
+              </p>
+            </div>
+            <Button
+              className="nl-side-trigger"
+              icon={<FolderOpenOutlined />}
+              onClick={() => setTreeDrawerOpen(true)}
+            >
+              目录
+            </Button>
+          </div>
+
           {/* 工具栏 */}
-          <Space wrap style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }}>
-            <Space wrap>
+          <div className="nl-list-toolbar">
+            <div className="nl-toolbar-group">
               <SearchInput value={keyword} onChange={(v) => { setPage(1); setKeyword(v) }} />
               <Select
                 value={sortBy}
@@ -250,8 +277,8 @@ export default function NoteList() {
                   { value: 'created_at', label: '按创建时间' },
                 ]}
               />
-            </Space>
-            <Space wrap>
+            </div>
+            <div className="nl-toolbar-group">
               <Checkbox
                 checked={allPageChecked}
                 indeterminate={!allPageChecked && checkedIds.length > 0}
@@ -261,6 +288,7 @@ export default function NoteList() {
               >
                 全选本页
               </Checkbox>
+              {checkedIds.length > 0 && <span className="nl-chip-count">已选 {checkedIds.length} 篇</span>}
               <Button icon={<ImportOutlined />} onClick={() => setImportTarget({ notebookId })}>
                 导入
               </Button>
@@ -278,51 +306,58 @@ export default function NoteList() {
               >
                 新建笔记
               </Button>
-            </Space>
-          </Space>
+            </div>
+          </div>
 
           {/* 列表 */}
           {loading ? (
-            <Skeleton active paragraph={{ rows: 6 }} />
+            <div className="nl-panel">
+              <div className="nl-panel-body">
+                <Skeleton active paragraph={{ rows: 6 }} />
+              </div>
+            </div>
           ) : notes.length === 0 ? (
-            <Empty
-              style={{ marginTop: 80 }}
-              description={
-                keyword
-                  ? '未找到相关笔记'
-                  : currentNotebook
-                    ? '该目录下还没有笔记'
-                    : '还没有笔记，点击创建第一篇'
-              }
-            >
-              {!keyword && (
-                <Button
-                  type="primary"
-                  icon={<FileAddOutlined />}
-                  onClick={() => navigate(notebookId ? `/notes/new?notebook_id=${notebookId}` : '/notes/new')}
-                >
-                  新建笔记
-                </Button>
-              )}
-            </Empty>
+            <div className="nl-empty-card">
+              <Empty
+                description={
+                  keyword
+                    ? '未找到相关笔记'
+                    : currentNotebook
+                      ? '该目录下还没有笔记'
+                      : '还没有笔记，点击创建第一篇'
+                }
+              >
+                {!keyword && (
+                  <Button
+                    type="primary"
+                    icon={<FileAddOutlined />}
+                    onClick={() => navigate(notebookId ? `/notes/new?notebook_id=${notebookId}` : '/notes/new')}
+                  >
+                    新建笔记
+                  </Button>
+                )}
+              </Empty>
+            </div>
           ) : (
             <>
-              {notes.map((note) => (
-                <NoteCard
-                  key={note.id}
-                  note={note}
-                  checked={checkedIds.includes(note.id)}
-                  onCheckChange={(checked) =>
-                    setCheckedIds((prev) => (checked ? [...prev, note.id] : prev.filter((id) => id !== note.id)))
-                  }
-                  onClick={() => navigate(`/notes/${note.id}`)}
-                  onEdit={() => navigate(`/notes/${note.id}/edit`)}
-                  onMove={() => setMoveTarget(note)}
-                  onExport={(format) => handleExportSingle(note, format)}
-                  onDelete={() => handleDeleteNote(note)}
-                />
-              ))}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+              <div className="nl-list">
+                {notes.map((note) => (
+                  <NoteCard
+                    key={note.id}
+                    note={note}
+                    checked={checkedIds.includes(note.id)}
+                    onCheckChange={(checked) =>
+                      setCheckedIds((prev) => (checked ? [...prev, note.id] : prev.filter((id) => id !== note.id)))
+                    }
+                    onClick={() => navigate(`/notes/${note.id}`)}
+                    onEdit={() => navigate(`/notes/${note.id}/edit`)}
+                    onMove={() => setMoveTarget(note)}
+                    onExport={(format) => handleExportSingle(note, format)}
+                    onDelete={() => handleDeleteNote(note)}
+                  />
+                ))}
+              </div>
+              <div className="nl-list-foot">
                 <Pagination
                   current={pagination.page}
                   pageSize={pagination.page_size}
@@ -336,6 +371,18 @@ export default function NoteList() {
           )}
         </div>
       </main>
+
+      {/* 窄屏：目录抽屉（与侧栏同一份内容，不改变操作路径） */}
+      <Drawer
+        title="目录"
+        placement="left"
+        width={288}
+        open={treeDrawerOpen}
+        onClose={() => setTreeDrawerOpen(false)}
+        styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column' } }}
+      >
+        {sidebarContent}
+      </Drawer>
 
       {/* 目录新建/重命名弹窗 */}
       <CreateNotebookModal

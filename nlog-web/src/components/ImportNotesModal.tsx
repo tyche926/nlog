@@ -106,7 +106,7 @@ export default function ImportNotesModal({ open, tree, defaultNotebookId, onDone
       confirmLoading={submitting}
       okText={`导入（${rows.length}）`}
       okButtonProps={{ disabled: rows.length === 0 }}
-      destroyOnClose
+      destroyOnHidden
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div>

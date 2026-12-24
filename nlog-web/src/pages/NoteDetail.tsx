@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Button, Dropdown, Space, Spin, Tag, Typography, type MenuProps } from 'antd'
+import { Button, Dropdown, Spin, Tooltip, type MenuProps } from 'antd'
 import {
   ArrowLeftOutlined,
+  CalendarOutlined,
+  ClockCircleOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
   ExportOutlined,
+  FolderOutlined,
+  HistoryOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useParams } from 'react-router-dom'
 import dayjs from 'dayjs'
@@ -54,7 +58,7 @@ export default function NoteDetail() {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 120 }}>
+      <div className="nl-center-page" style={{ minHeight: 'calc(100vh - var(--nl-header-h))' }}>
         <Spin size="large" />
       </div>
     )
@@ -62,8 +66,11 @@ export default function NoteDetail() {
 
   if (!note) {
     return (
-      <div className="page-container">
-        <Typography.Text type="secondary">笔记不存在或已被删除</Typography.Text>
+      <div className="nl-center-page" style={{ minHeight: 'calc(100vh - var(--nl-header-h))' }}>
+        <p className="nl-page-desc">笔记不存在或已被删除</p>
+        <Button type="primary" style={{ marginTop: 16 }} onClick={() => navigate('/notes')}>
+          返回我的笔记
+        </Button>
       </div>
     )
   }
@@ -75,24 +82,20 @@ export default function NoteDetail() {
   ]
 
   return (
-    <div style={{ height: 'calc(100vh - 64px)', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - var(--nl-header-h))' }}>
       {/* 顶部操作栏 */}
-      <div
-        className="flex-between"
-        style={{ padding: '10px 20px', background: '#fff', borderBottom: '1px solid #f0f0f0' }}
-      >
-        <Space>
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/notes')} />
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {note.title || '无标题'}
-          </Typography.Title>
-          <KnowledgeBadge isKnowledge={note.is_knowledge} status={note.index_status} />
-        </Space>
-        <Space>
+      <div className="nl-subbar">
+        <Tooltip title="返回列表">
+          <button type="button" className="nl-icon-btn" aria-label="返回列表" onClick={() => navigate('/notes')}>
+            <ArrowLeftOutlined />
+          </button>
+        </Tooltip>
+        <h1 className="nl-subbar-title">{note.title || '无标题'}</h1>
+        <KnowledgeBadge isKnowledge={note.is_knowledge} status={note.index_status} />
+
+        <div className="nl-subbar-right">
           <Dropdown menu={{ items: exportMenu, onClick: ({ key }) => handleExport(key as 'md' | 'html' | 'pdf') }}>
-            <Button icon={<ExportOutlined />}>
-              导出
-            </Button>
+            <Button icon={<ExportOutlined />}>导出</Button>
           </Dropdown>
           <Button type="primary" icon={<EditOutlined />} onClick={() => navigate(`/notes/${noteId}/edit`)}>
             编辑
@@ -100,23 +103,37 @@ export default function NoteDetail() {
           <Button danger icon={<DeleteOutlined />} onClick={handleDelete}>
             删除
           </Button>
-        </Space>
+        </div>
       </div>
 
       {/* 元信息 */}
-      <div style={{ padding: '10px 24px', background: '#fff', borderBottom: '1px solid #f0f0f0' }}>
-        <Space size={16} style={{ fontSize: 12, color: '#999' }}>
-          {note.notebook_name && <Tag>{note.notebook_name}</Tag>}
-          <span>创建于 {dayjs(note.created_at).format('YYYY-MM-DD HH:mm')}</span>
-          <span>更新于 {dayjs(note.updated_at).format('YYYY-MM-DD HH:mm')}</span>
-          <span>v{note.version}</span>
-        </Space>
+      <div className="nl-meta-bar">
+        {note.notebook_name && (
+          <span className="nl-meta-tag">
+            <FolderOutlined />
+            {note.notebook_name}
+          </span>
+        )}
+        <span className="nl-meta-item">
+          <CalendarOutlined />
+          创建于 {dayjs(note.created_at).format('YYYY-MM-DD HH:mm')}
+        </span>
+        <span className="nl-meta-item">
+          <ClockCircleOutlined />
+          更新于 {dayjs(note.updated_at).format('YYYY-MM-DD HH:mm')}
+        </span>
+        <span className="nl-meta-item">
+          <HistoryOutlined />
+          版本 v{note.version}
+        </span>
       </div>
 
       {/* 正文 */}
-      <div style={{ flex: 1, overflow: 'auto', background: '#fff' }}>
-        <div style={{ maxWidth: 860, margin: '0 auto', minHeight: '100%' }}>
-          <MarkdownPreview content={note.content} />
+      <div className="nl-doc-wrap">
+        <div className="nl-doc">
+          <div className="nl-doc-card">
+            <MarkdownPreview content={note.content} />
+          </div>
         </div>
       </div>
     </div>

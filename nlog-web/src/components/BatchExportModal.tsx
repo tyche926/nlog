@@ -49,7 +49,7 @@ export default function BatchExportModal({ open, selectedIds, notebookId, notebo
   ]
 
   return (
-    <Modal title="批量导出" open={open} onOk={handleOk} onCancel={onCancel} okText="导出" destroyOnClose>
+    <Modal title="批量导出" open={open} onOk={handleOk} onCancel={onCancel} okText="导出" destroyOnHidden>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <div>
           <Typography.Paragraph strong style={{ marginBottom: 8 }}>

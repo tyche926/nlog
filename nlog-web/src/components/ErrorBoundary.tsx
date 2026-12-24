@@ -24,16 +24,18 @@ export default class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <Result
-          status="error"
-          title="页面出错了"
-          subTitle="请刷新页面重试，若持续出现请联系管理员"
-          extra={
-            <Button type="primary" onClick={() => window.location.reload()}>
-              刷新页面
-            </Button>
-          }
-        />
+        <div className="nl-center-page" style={{ minHeight: '100vh' }}>
+          <Result
+            status="error"
+            title="页面出错了"
+            subTitle="请刷新页面重试，若持续出现请联系管理员"
+            extra={
+              <Button type="primary" onClick={() => window.location.reload()}>
+                刷新页面
+              </Button>
+            }
+          />
+        </div>
       )
     }
     return this.props.children

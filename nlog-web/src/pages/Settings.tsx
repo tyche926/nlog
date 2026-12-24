@@ -1,19 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Form,
-  Input,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from 'antd'
+import { Alert, Button, Empty, Form, Input, Modal, Popconfirm, Select, Space, Table } from 'antd'
 import { CopyOutlined, DeleteOutlined, KeyOutlined, PlusOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
@@ -93,38 +79,57 @@ export default function Settings() {
       ellipsis: true,
       render: (v: string) => (
         <Space>
-          <KeyOutlined style={{ color: '#3b82f6' }} />
-          <Typography.Text strong>{v}</Typography.Text>
+          <KeyOutlined style={{ color: 'var(--nl-brand-600)' }} />
+          <span style={{ fontWeight: 600, color: 'var(--nl-ink-900)' }}>{v}</span>
         </Space>
       ),
     },
     {
       title: '创建时间',
       dataIndex: 'created_at',
-      width: 160,
-      render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm'),
+      width: 170,
+      render: (v: string) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{dayjs(v).format('YYYY-MM-DD HH:mm')}</span>
+      ),
     },
     {
       title: '过期时间',
       dataIndex: 'expires_at',
-      width: 200,
+      width: 240,
       render: (v: string) => (
         <Space>
-          <span>{dayjs(v).format('YYYY-MM-DD HH:mm')}</span>
-          {isExpired(v) ? <Tag color="red">已过期</Tag> : <Tag color="green">有效</Tag>}
+          <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+            {dayjs(v).format('YYYY-MM-DD HH:mm')}
+          </span>
+          {isExpired(v) ? (
+            <span className="nl-badge is-failed">
+              <span className="nl-badge-dot" />
+              已过期
+            </span>
+          ) : (
+            <span className="nl-badge is-done">
+              <span className="nl-badge-dot" />
+              有效
+            </span>
+          )}
         </Space>
       ),
     },
     {
       title: '最后使用',
       dataIndex: 'last_used_at',
-      width: 160,
-      render: (v: string | null) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '从未使用'),
+      width: 170,
+      render: (v: string | null) =>
+        v ? (
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{dayjs(v).format('YYYY-MM-DD HH:mm')}</span>
+        ) : (
+          <span style={{ color: 'var(--nl-ink-400)' }}>从未使用</span>
+        ),
     },
     {
       title: '操作',
       key: 'action',
-      width: 100,
+      width: 110,
       render: (_, item) => (
         <Popconfirm
           title="删除令牌"
@@ -143,38 +148,48 @@ export default function Settings() {
   ]
 
   return (
-    <div className="page-container" style={{ maxWidth: 1100 }}>
-      <Typography.Title level={4}>设置</Typography.Title>
+    <div className="nl-page">
+      <div className="nl-page-head">
+        <div>
+          <h1 className="nl-page-title">设置</h1>
+          <p className="nl-page-desc">管理 API 令牌，让 AI agent 通过 MCP 安全地访问你的笔记</p>
+        </div>
+      </div>
 
-      <Card
-        title="API 令牌"
-        extra={
+      <div className="nl-panel">
+        <div className="nl-panel-head">
+          <h2 className="nl-panel-title">
+            <KeyOutlined />
+            API 令牌
+          </h2>
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
             新建令牌
           </Button>
-        }
-      >
-        <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          API 令牌用于让 AI agent 通过 MCP 访问你的笔记。令牌明文仅在创建时显示一次，请妥善保管；泄露或不再使用时请及时删除。
-        </Typography.Paragraph>
+        </div>
 
-        <Table<ApiToken>
-          rowKey="id"
-          columns={columns}
-          dataSource={list}
-          loading={loading}
-          pagination={false}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="还没有 API 令牌。创建一个令牌，即可让 AI agent 通过 MCP 检索和管理你的笔记。"
-                style={{ padding: 40 }}
-              />
-            ),
-          }}
-        />
-      </Card>
+        <div className="nl-panel-body">
+          <p className="nl-page-desc" style={{ marginTop: 0, marginBottom: 16 }}>
+            API 令牌用于让 AI agent 通过 MCP 访问你的笔记。令牌明文仅在创建时显示一次，请妥善保管；泄露或不再使用时请及时删除。
+          </p>
+
+          <Table<ApiToken>
+            rowKey="id"
+            columns={columns}
+            dataSource={list}
+            loading={loading}
+            pagination={false}
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="还没有 API 令牌。创建一个令牌，即可让 AI agent 通过 MCP 检索和管理你的笔记。"
+                  style={{ padding: 40 }}
+                />
+              ),
+            }}
+          />
+        </div>
+      </div>
 
       {/* 创建令牌弹窗 */}
       <Modal
@@ -185,7 +200,7 @@ export default function Settings() {
         confirmLoading={creating}
         okText="创建"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" initialValues={{ expires_in_days: 30 }}>
           <Form.Item
@@ -229,15 +244,15 @@ export default function Settings() {
           style={{ marginBottom: 16 }}
         />
         <Space.Compact style={{ width: '100%' }}>
-          <Input readOnly value={createdToken?.token} style={{ fontFamily: 'JetBrains Mono, monospace' }} />
+          <Input readOnly value={createdToken?.token} style={{ fontFamily: 'var(--nl-font-mono)' }} />
           <Button type="primary" icon={<CopyOutlined />} onClick={handleCopy}>
             复制
           </Button>
         </Space.Compact>
         {createdToken && (
-          <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0, fontSize: 12 }}>
+          <p className="nl-page-desc" style={{ marginTop: 12, marginBottom: 0, fontSize: 12 }}>
             名称：{createdToken.name}，有效期至 {dayjs(createdToken.expires_at).format('YYYY-MM-DD HH:mm')}
-          </Typography.Paragraph>
+          </p>
         )}
       </Modal>
     </div>

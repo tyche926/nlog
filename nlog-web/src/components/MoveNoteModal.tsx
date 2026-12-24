@@ -44,7 +44,7 @@ export default function MoveNoteModal({ open, tree, confirmLoading, currentNoteb
       onOk={() => onOk(value === 0 ? null : value)}
       onCancel={onCancel}
       confirmLoading={confirmLoading}
-      destroyOnClose
+      destroyOnHidden
     >
       <TreeSelect
         showSearch

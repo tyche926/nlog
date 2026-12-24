@@ -1,5 +1,14 @@
-import { Button, Card, Checkbox, Dropdown, Space, type MenuProps } from 'antd'
-import { DeleteOutlined, EditOutlined, ExportOutlined, MoreOutlined, DragOutlined } from '@ant-design/icons'
+import { Checkbox, Dropdown, type MenuProps } from 'antd'
+import {
+  ClockCircleOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  ExportOutlined,
+  FolderOutlined,
+  MoreOutlined,
+  DragOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
 import KnowledgeBadge from './KnowledgeBadge'
 import type { NoteListItem } from '@/types/api'
@@ -18,7 +27,7 @@ interface Props {
 /** 笔记列表卡片 */
 export default function NoteCard({ note, checked, onCheckChange, onClick, onEdit, onMove, onExport, onDelete }: Props) {
   const menuItems: MenuProps['items'] = [
-    { key: 'detail', icon: <ExportOutlined />, label: '查看详情' },
+    { key: 'detail', icon: <EyeOutlined />, label: '查看详情' },
     { key: 'edit', icon: <EditOutlined />, label: '编辑' },
     { key: 'move', icon: <DragOutlined />, label: '移动到...' },
     {
@@ -47,49 +56,55 @@ export default function NoteCard({ note, checked, onCheckChange, onClick, onEdit
   }
 
   return (
-    <Card
-      size="small"
-      hoverable
-      style={{ marginBottom: 12, borderColor: checked ? '#1677ff' : undefined }}
-      styles={{ body: { padding: '12px 16px' } }}
+    <article
+      className={`nl-note${checked ? ' is-checked' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`打开笔记：${note.title || '无标题'}`}
       onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onClick()
+        }
+      }}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-        <Checkbox checked={checked} onClick={(e) => e.stopPropagation()} onChange={(e) => onCheckChange(e.target.checked)} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span
-              style={{ fontSize: 15, fontWeight: 600, cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-            >
-              {note.title || '无标题'}
-            </span>
-            <KnowledgeBadge isKnowledge={note.is_knowledge} status={note.index_status} />
-          </div>
-          <div
-            style={{
-              color: '#666',
-              fontSize: 13,
-              margin: '4px 0 8px',
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              minHeight: 20,
-            }}
-          >
-            {note.summary || '（暂无内容摘要）'}
-          </div>
-          <Space size={12} style={{ fontSize: 12, color: '#999' }}>
-            {note.notebook_name && <span>{note.notebook_name}</span>}
-            <span>更新于 {dayjs(note.updated_at).format('YYYY-MM-DD HH:mm')}</span>
-          </Space>
+      <div className="nl-note-check" onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          checked={checked}
+          aria-label={`选择笔记：${note.title || '无标题'}`}
+          onChange={(e) => onCheckChange(e.target.checked)}
+        />
+      </div>
+
+      <div className="nl-note-body">
+        <div className="nl-note-head">
+          <span className="nl-note-title">{note.title || '无标题'}</span>
+          <KnowledgeBadge isKnowledge={note.is_knowledge} status={note.index_status} />
         </div>
-        <div onClick={(e) => e.stopPropagation()}>
-          <Dropdown menu={{ items: menuItems, onClick: handleMenu }} trigger={['click']}>
-            <Button type="text" icon={<MoreOutlined />} />
-          </Dropdown>
+        <div className="nl-note-summary">{note.summary || '（暂无内容摘要）'}</div>
+        <div className="nl-note-meta">
+          {note.notebook_name && (
+            <span className="nl-meta-item">
+              <FolderOutlined />
+              {note.notebook_name}
+            </span>
+          )}
+          <span className="nl-meta-item">
+            <ClockCircleOutlined />
+            更新于 {dayjs(note.updated_at).format('YYYY-MM-DD HH:mm')}
+          </span>
         </div>
       </div>
-    </Card>
+
+      <div className="nl-note-actions" onClick={(e) => e.stopPropagation()}>
+        <Dropdown menu={{ items: menuItems, onClick: handleMenu }} trigger={['click']}>
+          <button type="button" className="nl-icon-btn" aria-label="更多操作">
+            <MoreOutlined />
+          </button>
+        </Dropdown>
+      </div>
+    </article>
   )
 }

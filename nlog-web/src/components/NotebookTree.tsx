@@ -26,11 +26,11 @@ function flatten(nodes: NotebookNode[], map: Map<number, NotebookNode> = new Map
 function toTreeData(nodes: NotebookNode[]): DataNode[] {
   return nodes.map((n) => ({
     key: n.id,
-    icon: <FolderOutlined style={{ color: '#fadb14' }} />,
+    icon: <FolderOutlined />,
     title: (
       <span>
         {n.name}
-        <span style={{ color: '#999', fontSize: 12, marginLeft: 4 }}>{n.note_count}</span>
+        <span className="nl-tree-count">{n.note_count}</span>
       </span>
     ),
     children: n.children?.length ? toTreeData(n.children) : undefined,
@@ -65,48 +65,43 @@ export default function NotebookTree(props: Props) {
   }
 
   return (
-    <div style={{ padding: '12px 8px', height: '100%', overflow: 'auto' }}>
+    <div>
       {/* 全部笔记（根节点） */}
-      <div
+      <button
+        type="button"
+        className={`nl-root-item${selectedId === null ? ' is-active' : ''}`}
+        aria-current={selectedId === null ? 'true' : undefined}
         onClick={() => onSelect(null)}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '6px 8px',
-          borderRadius: 6,
-          cursor: 'pointer',
-          background: selectedId === null ? '#e6f4ff' : 'transparent',
-          color: selectedId === null ? '#1677ff' : 'inherit',
-          fontWeight: selectedId === null ? 600 : 400,
-        }}
       >
         <FileTextOutlined />
         全部笔记
-      </div>
+      </button>
 
       {loading ? (
         <Skeleton active paragraph={{ rows: 4 }} style={{ padding: '12px 8px' }} />
       ) : tree.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无目录" style={{ marginTop: 24 }} />
       ) : (
-        <Tree
-          showIcon
-          blockNode
-          treeData={toTreeData(tree)}
-          expandedKeys={expandedKeys}
-          onExpand={(keys) => setExpandedKeys(keys)}
-          selectedKeys={selectedId === null ? [] : [selectedId]}
-          onSelect={(keys) => {
-            if (keys.length > 0) onSelect(Number(keys[0]))
-          }}
-          onRightClick={({ event, node }) => {
-            event.preventDefault()
-            const id = Number(node.key)
-            const target = nodeMap.get(id)
-            if (target) setMenu({ node: target, x: event.clientX, y: event.clientY })
-          }}
-        />
+        <>
+          <div className="nl-tree-group-label">我的目录</div>
+          <Tree
+            showIcon
+            blockNode
+            treeData={toTreeData(tree)}
+            expandedKeys={expandedKeys}
+            onExpand={(keys) => setExpandedKeys(keys)}
+            selectedKeys={selectedId === null ? [] : [selectedId]}
+            onSelect={(keys) => {
+              if (keys.length > 0) onSelect(Number(keys[0]))
+            }}
+            onRightClick={({ event, node }) => {
+              event.preventDefault()
+              const id = Number(node.key)
+              const target = nodeMap.get(id)
+              if (target) setMenu({ node: target, x: event.clientX, y: event.clientY })
+            }}
+          />
+        </>
       )}
 
       {menu && (

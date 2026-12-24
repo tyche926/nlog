@@ -27,7 +27,7 @@ export default function SearchInput({ value, onChange, placeholder, style }: Pro
   return (
     <Input
       allowClear
-      prefix={<SearchOutlined style={{ color: '#999' }} />}
+      prefix={<SearchOutlined style={{ color: 'var(--nl-ink-400)' }} />}
       placeholder={placeholder || '搜索笔记标题...'}
       style={{ width: 240, ...style }}
       value={inner}

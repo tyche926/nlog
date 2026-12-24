@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Button, Divider, Space, Tooltip } from 'antd'
+import { Tooltip } from 'antd'
 import {
   BoldOutlined,
   ItalicOutlined,
@@ -23,15 +23,17 @@ interface ToolAction {
   before: string
   after?: string
   block?: boolean
+  /** 在该工具前插入分隔线，用于视觉分组 */
+  groupStart?: boolean
 }
 
 const TOOLS: ToolAction[] = [
   { icon: <BoldOutlined />, title: '加粗', before: '**', after: '**' },
   { icon: <ItalicOutlined />, title: '斜体', before: '*', after: '*' },
   { icon: <StrikethroughOutlined />, title: '删除线', before: '~~', after: '~~' },
-  { icon: <CodeOutlined />, title: '行内代码', before: '`', after: '`' },
+  { icon: <CodeOutlined />, title: '行内代码', before: '`', after: '`', groupStart: true },
   { icon: <LinkOutlined />, title: '链接', before: '[', after: '](https://)' },
-  { icon: <AlignLeftOutlined />, title: '引用', before: '> ', block: true },
+  { icon: <AlignLeftOutlined />, title: '引用', before: '> ', block: true, groupStart: true },
   { icon: <UnorderedListOutlined />, title: '无序列表', before: '- ', block: true },
   { icon: <OrderedListOutlined />, title: '有序列表', before: '1. ', block: true },
 ]
@@ -68,20 +70,28 @@ export default function MarkdownEditor({ value, onChange, placeholder }: Props) 
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div style={{ padding: '6px 12px', borderBottom: '1px solid #f0f0f0' }}>
-        <Space split={<Divider type="vertical" />} size={4} wrap>
-          {TOOLS.map((tool) => (
-            <Tooltip key={tool.title} title={tool.title}>
-              <Button type="text" size="small" icon={tool.icon} onClick={() => applyTool(tool)} />
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      <div className="nl-md-tools" role="toolbar" aria-label="Markdown 格式工具">
+        {TOOLS.map((tool) => (
+          <span key={tool.title} style={{ display: 'inline-flex', alignItems: 'center' }}>
+            {tool.groupStart && <span className="nl-md-sep" aria-hidden="true" />}
+            <Tooltip title={tool.title} key={tool.title}>
+              <button
+                type="button"
+                className="nl-md-tool"
+                aria-label={tool.title}
+                onClick={() => applyTool(tool)}
+              >
+                {tool.icon}
+              </button>
             </Tooltip>
-          ))}
-        </Space>
+          </span>
+        ))}
       </div>
       <textarea
         ref={textareaRef}
         className="md-editor-textarea"
-        style={{ flex: 1 }}
+        style={{ flex: 1, minHeight: 0 }}
         value={value}
         placeholder={placeholder || '使用 Markdown 记录...'}
         onChange={(e) => onChange(e.target.value)}

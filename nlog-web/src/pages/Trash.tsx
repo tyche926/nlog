@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Empty, Segmented, Space, Table, Tag, Typography } from 'antd'
+import { Button, Empty, Segmented, Space, Table } from 'antd'
 import { ClearOutlined, DeleteOutlined, RollbackOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
@@ -119,35 +119,46 @@ export default function Trash() {
     {
       title: '类型',
       dataIndex: 'type',
-      width: 80,
-      render: (t: TrashType) => <Tag color={t === 'note' ? 'blue' : 'gold'}>{t === 'note' ? '笔记' : '目录'}</Tag>,
+      width: 90,
+      render: (t: TrashType) => (
+        <span className={`nl-type-chip ${t === 'note' ? 'is-note' : 'is-notebook'}`}>
+          {t === 'note' ? '笔记' : '目录'}
+        </span>
+      ),
     },
     {
       title: '标题',
       dataIndex: 'title',
       ellipsis: true,
+      render: (v: string) => <span style={{ fontWeight: 500, color: 'var(--nl-ink-900)' }}>{v}</span>,
     },
     {
       title: '原位置',
       dataIndex: 'notebook_name',
       width: 160,
-      render: (v: string | undefined) => v || '—',
+      render: (v: string | undefined) => v || <span style={{ color: 'var(--nl-ink-400)' }}>—</span>,
     },
     {
       title: '删除时间',
       dataIndex: 'deleted_at',
       width: 170,
-      render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm'),
+      render: (v: string) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{dayjs(v).format('YYYY-MM-DD HH:mm')}</span>
+      ),
     },
     {
       title: '剩余天数',
       dataIndex: 'remaining_days',
-      width: 100,
-      render: (days: number) => (
-        <Typography.Text type={days <= 3 ? 'danger' : undefined}>
-          {days} 天后清理
-        </Typography.Text>
-      ),
+      width: 120,
+      render: (days: number) =>
+        days <= 3 ? (
+          <span className="nl-badge is-failed">
+            <span className="nl-badge-dot" />
+            {days} 天后清理
+          </span>
+        ) : (
+          <span style={{ color: 'var(--nl-ink-500)', fontVariantNumeric: 'tabular-nums' }}>{days} 天后清理</span>
+        ),
     },
     {
       title: '操作',
@@ -167,63 +178,69 @@ export default function Trash() {
   ]
 
   return (
-    <div className="page-container" style={{ maxWidth: 1100 }}>
-      <Typography.Title level={4}>回收站</Typography.Title>
-      <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
-        回收站内容保留 30 天，到期后由系统自动清理。
-      </Typography.Paragraph>
+    <div className="nl-page">
+      <div className="nl-page-head">
+        <div>
+          <h1 className="nl-page-title">回收站</h1>
+          <p className="nl-page-desc">回收站内容保留 30 天，到期后由系统自动清理。</p>
+        </div>
+      </div>
 
-      <Space wrap style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }}>
-        <Space wrap>
-          <Segmented
-            value={type}
-            onChange={(v) => setType(v as TrashType | 'all')}
-            options={[
-              { label: '全部', value: 'all' },
-              { label: '笔记', value: 'note' },
-              { label: '目录', value: 'notebook' },
-            ]}
-          />
-          <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索回收站..." />
-        </Space>
-        <Space wrap>
-          {selectedKeys.length > 0 && (
-            <>
-              <Button icon={<RollbackOutlined />} onClick={handleBatchRestore}>
-                恢复所选（{selectedKeys.length}）
-              </Button>
-              <Button danger icon={<DeleteOutlined />} onClick={handleBatchDelete}>
-                彻底删除
-              </Button>
-            </>
-          )}
-          <Button danger icon={<ClearOutlined />} disabled={list.length === 0} onClick={handleEmpty}>
-            一键清空
-          </Button>
-        </Space>
-      </Space>
+      <div className="nl-panel">
+        <div className="nl-panel-head">
+          <div className="nl-toolbar-group">
+            <Segmented
+              value={type}
+              onChange={(v) => setType(v as TrashType | 'all')}
+              options={[
+                { label: '全部', value: 'all' },
+                { label: '笔记', value: 'note' },
+                { label: '目录', value: 'notebook' },
+              ]}
+            />
+            <SearchInput value={keyword} onChange={setKeyword} placeholder="搜索回收站..." />
+          </div>
 
-      <Table<TrashItem>
-        rowKey={keyOf}
-        columns={columns}
-        dataSource={list}
-        loading={loading}
-        pagination={{
-          current: page,
-          pageSize,
-          total,
-          showSizeChanger: false,
-          showTotal: (t) => `共 ${t} 项`,
-          onChange: (p) => setPage(p),
-        }}
-        rowSelection={{
-          selectedRowKeys: selectedKeys,
-          onChange: setSelectedKeys,
-        }}
-        locale={{
-          emptyText: <Empty description="回收站是空的" style={{ padding: 40 }} />,
-        }}
-      />
+          <div className="nl-toolbar-group">
+            {selectedKeys.length > 0 && (
+              <>
+                <span className="nl-chip-count">已选 {selectedKeys.length} 项</span>
+                <Button icon={<RollbackOutlined />} onClick={handleBatchRestore}>
+                  恢复所选（{selectedKeys.length}）
+                </Button>
+                <Button danger icon={<DeleteOutlined />} onClick={handleBatchDelete}>
+                  彻底删除
+                </Button>
+              </>
+            )}
+            <Button danger icon={<ClearOutlined />} disabled={list.length === 0} onClick={handleEmpty}>
+              一键清空
+            </Button>
+          </div>
+        </div>
+
+        <Table<TrashItem>
+          rowKey={keyOf}
+          columns={columns}
+          dataSource={list}
+          loading={loading}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: false,
+            showTotal: (t) => `共 ${t} 项`,
+            onChange: (p) => setPage(p),
+          }}
+          rowSelection={{
+            selectedRowKeys: selectedKeys,
+            onChange: setSelectedKeys,
+          }}
+          locale={{
+            emptyText: <Empty description="回收站是空的" style={{ padding: 40 }} />,
+          }}
+        />
+      </div>
     </div>
   )
 }

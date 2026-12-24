@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 /** 404 页面 */
 export default function NotFound() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div className="nl-center-page" style={{ minHeight: '100vh', background: 'var(--nl-bg)' }}>
       <Result
         status="404"
         title="404"

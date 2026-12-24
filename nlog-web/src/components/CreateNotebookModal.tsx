@@ -26,7 +26,7 @@ export default function CreateNotebookModal({ open, title, initialValue, confirm
   }
 
   return (
-    <Modal title={title} open={open} onOk={handleOk} onCancel={onCancel} confirmLoading={confirmLoading} destroyOnClose>
+    <Modal title={title} open={open} onOk={handleOk} onCancel={onCancel} confirmLoading={confirmLoading} destroyOnHidden>
       <Form form={form} layout="vertical">
         <Form.Item
           name="name"

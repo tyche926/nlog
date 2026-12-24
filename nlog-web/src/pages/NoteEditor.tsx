@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Divider, Input, Space, Switch, Tooltip, Typography } from 'antd'
+import { Button, Input, Switch, Tooltip } from 'antd'
 import {
   ArrowLeftOutlined,
   EyeOutlined,
@@ -213,56 +213,58 @@ export default function NoteEditor() {
 
   if (loading || !currentNote) {
     return (
-      <div className="page-container">
-        <Skeleton active paragraph={{ rows: 10 }} />
+      <div className="nl-page">
+        <div className="nl-panel">
+          <div className="nl-panel-body">
+            <Skeleton active paragraph={{ rows: 10 }} />
+          </div>
+        </div>
       </div>
     )
   }
 
+  const statusText = saving ? '保存中…' : isDirty ? '未保存' : `已保存 ${lastSavedAt.format('HH:mm')}`
+  const statusCls = saving ? ' is-saving' : isDirty ? ' is-dirty' : ''
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 64px)' }}>
+    <div className="nl-editor">
       {/* 顶部操作栏 */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          padding: '10px 20px',
-          background: '#fff',
-          borderBottom: '1px solid #f0f0f0',
-        }}
-      >
+      <div className="nl-subbar">
         <Tooltip title="返回列表">
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={handleBack} />
+          <button type="button" className="nl-icon-btn" aria-label="返回列表" onClick={handleBack}>
+            <ArrowLeftOutlined />
+          </button>
         </Tooltip>
         <Input
-          bordered={false}
+          variant="borderless"
+          className="nl-title-input"
           placeholder="请输入标题"
           value={currentNote.title}
           maxLength={100}
-          style={{ flex: 1, fontSize: 18, fontWeight: 600 }}
+          style={{ flex: 1, minWidth: 120 }}
           onChange={(e) => updateTitle(e.target.value)}
         />
-        <Space split={<Divider type="vertical" />} size={8}>
-          <Space size={6}>
-            <TreeSelect
-              showSearch
-              allowClear
-              placeholder="所属目录"
-              style={{ minWidth: 140 }}
-              value={currentNote.notebook_id ?? undefined}
-              onChange={(v) => updateNotebook(v == null ? null : Number(v))}
-              treeData={toTreeData(tree)}
-              treeDefaultExpandAll
-            />
-          </Space>
+
+        <div className="nl-subbar-right">
+          <TreeSelect
+            showSearch
+            allowClear
+            placeholder="所属目录"
+            style={{ minWidth: 150 }}
+            value={currentNote.notebook_id ?? undefined}
+            onChange={(v) => updateNotebook(v == null ? null : Number(v))}
+            treeData={toTreeData(tree)}
+            treeDefaultExpandAll
+          />
+          <span className="nl-subbar-divider" aria-hidden="true" />
           <Tooltip title="开启后笔记进入 AI 知识库索引（后续版本生效）">
-            <Space size={6}>
-              <RobotOutlined style={{ color: currentNote.is_knowledge ? '#1677ff' : '#999' }} />
-              <span style={{ fontSize: 13, color: '#666' }}>知识库</span>
+            <span className={`nl-knowledge-toggle${currentNote.is_knowledge ? ' is-on' : ''}`}>
+              <RobotOutlined />
+              知识库
               <Switch size="small" checked={currentNote.is_knowledge} onChange={updateKnowledge} />
-            </Space>
+            </span>
           </Tooltip>
+          <span className="nl-subbar-divider" aria-hidden="true" />
           <Button
             type="text"
             icon={showPreview ? <EditOutlined /> : <EyeOutlined />}
@@ -270,28 +272,41 @@ export default function NoteEditor() {
           >
             {showPreview ? '仅编辑' : '分屏预览'}
           </Button>
-          <Typography.Text type={isDirty ? 'warning' : 'secondary'} style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-            {saving ? '保存中...' : isDirty ? '未保存' : `已保存 ${lastSavedAt.format('HH:mm')}`}
-          </Typography.Text>
+          <span className={`nl-status${statusCls}`} role="status" aria-live="polite">
+            <span className="nl-status-dot" />
+            {statusText}
+          </span>
           <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => save(true)}>
             保存
           </Button>
-        </Space>
+        </div>
       </div>
 
       {/* 编辑区 + 预览区 */}
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden', background: '#fff' }}>
-        <div style={{ flex: 1, overflow: 'auto', borderRight: showPreview ? '1px solid #f0f0f0' : undefined }}>
-          <MarkdownEditor
-            value={currentNote.content}
-            onChange={updateContent}
-            placeholder="使用 Markdown 记录你的想法..."
-          />
-        </div>
-        {showPreview && (
-          <div style={{ flex: 1, overflow: 'hidden', background: '#fafafa' }}>
-            <MarkdownPreview content={currentNote.content} />
+      <div className="nl-editor-body">
+        <section className="nl-pane" aria-label="编辑区">
+          <div className="nl-pane-head">
+            <span>编辑</span>
+            <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>Markdown</span>
           </div>
+          <div className="nl-pane-body" style={{ overflow: 'hidden' }}>
+            <MarkdownEditor
+              value={currentNote.content}
+              onChange={updateContent}
+              placeholder="使用 Markdown 记录你的想法..."
+            />
+          </div>
+        </section>
+        {showPreview && (
+          <section className="nl-pane is-preview" aria-label="预览区">
+            <div className="nl-pane-head">
+              <span>预览</span>
+              <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>实时渲染</span>
+            </div>
+            <div className="nl-pane-body">
+              <MarkdownPreview content={currentNote.content} />
+            </div>
+          </section>
         )}
       </div>
     </div>

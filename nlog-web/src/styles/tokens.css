@@ -1,0 +1,76 @@
+/**
+ * NLog 设计令牌（Design Tokens）
+ * ------------------------------------------------------------
+ * 单一事实源：所有颜色、圆角、阴影、间距、字号均从这里取值。
+ * 明亮清爽的蓝白基调：蓝色是唯一的交互强调色；
+ * 青（AI/知识库）、琥珀（提醒）、红/绿（状态）仅作语义使用，不做装饰。
+ */
+
+:root {
+  /* ---------- 品牌蓝 ---------- */
+  --nl-brand-50: #f2f7ff;
+  --nl-brand-100: #e3eeff;
+  --nl-brand-200: #c6dbff;
+  --nl-brand-300: #9dc1ff;
+  --nl-brand-400: #5c9bff;
+  --nl-brand-500: #2f74ff;
+  --nl-brand-600: #2563eb; /* 主色 */
+  --nl-brand-700: #1d4ed8;
+  --nl-brand-800: #1a3fae;
+
+  /* ---------- 中性色（软黑，不用纯黑） ---------- */
+  --nl-ink-900: #0f172a;
+  --nl-ink-800: #1e293b;
+  --nl-ink-700: #334155;
+  --nl-ink-600: #475569;
+  --nl-ink-500: #64748b;
+  --nl-ink-400: #94a3b8;
+  --nl-ink-300: #cbd5e1;
+
+  /* ---------- 表面与描边 ---------- */
+  --nl-bg: #f4f7fc; /* 应用底色：极浅蓝灰 */
+  --nl-surface: #ffffff;
+  --nl-surface-2: #f8fbff; /* 次级表面：表头、预览区、侧栏分组 */
+  --nl-line: #e4eaf4; /* 常规描边 */
+  --nl-line-soft: #eef3fa; /* 弱描边：行分隔 */
+
+  /* ---------- 语义色 ---------- */
+  --nl-teal-50: #f0fdfa;
+  --nl-teal-100: #ccfbf1;
+  --nl-teal-600: #0d9488; /* AI / 知识库 */
+  --nl-amber-50: #fffbeb;
+  --nl-amber-200: #fde68a;
+  --nl-amber-600: #d97706;
+  --nl-green-50: #f0fdf4;
+  --nl-green-600: #12a150;
+  --nl-red-50: #fef2f2;
+  --nl-red-600: #e5484d;
+
+  /* ---------- 圆角 ---------- */
+  --nl-radius-xs: 6px;
+  --nl-radius-sm: 8px;
+  --nl-radius-md: 10px;
+  --nl-radius-lg: 14px;
+  --nl-radius-xl: 18px;
+  --nl-radius-pill: 999px;
+
+  /* ---------- 阴影（蓝调、极轻） ---------- */
+  --nl-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --nl-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 16px -10px rgba(37, 99, 235, 0.18);
+  --nl-shadow-md: 0 1px 2px rgba(15, 23, 42, 0.05), 0 12px 28px -14px rgba(37, 99, 235, 0.24);
+  --nl-shadow-lg: 0 2px 4px rgba(15, 23, 42, 0.04), 0 24px 48px -20px rgba(37, 99, 235, 0.28);
+  --nl-ring: 0 0 0 3px rgba(37, 99, 235, 0.16);
+
+  /* ---------- 尺寸 ---------- */
+  --nl-header-h: 60px;
+  --nl-side-w: 264px;
+
+  /* ---------- 字体 ---------- */
+  --nl-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --nl-font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Courier New', monospace;
+
+  /* ---------- 动效（克制：≤0.2s、位移 ≤4px、无弹跳） ---------- */
+  --nl-ease: cubic-bezier(0.2, 0, 0, 1);
+  --nl-dur: 0.16s;
+}
